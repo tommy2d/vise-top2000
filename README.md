@@ -6,7 +6,8 @@ The Top 2000 runs from Christmas Day to 31 December; the rest of the year the st
 - The broadcast never pauses. Tune away, or pause the game, and you come back to what is on air now.
 - It shows the artist and song (or the programme) after you tune in and whenever it changes.
 - It fades out when you change station, turn the radio off, or pause the game.
-- It connects the first time you tune in, and disconnects two minutes after you tune away.
+- It connects when the game starts and stays connected, so tuning in is instant. That uses about 86 MB an
+  hour; set `always_connected = false` in the `.ini` to connect only when you tune in.
 - After a dropped connection it reconnects by itself, waiting 1 s at first and up to 30 s.
 
 ## Install

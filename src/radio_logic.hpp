@@ -17,7 +17,8 @@ struct Settings {
     std::string label = "NPO Radio 2 Top 2000";
     std::string tile = "top2000/tile.png"; // relative to the scripts folder; empty: no tile
     float volume = 0.8f;                      // 0..1
-    std::uint32_t linger_seconds = 120u;      // stay connected this long after tuning away
+    bool always_connected = true;             // from game start, so tuning in is instant
+    std::uint32_t linger_seconds = 120u;      // otherwise: stay connected this long after tuning away
     bool show_titles = true;
 };
 
@@ -63,6 +64,8 @@ inline Settings parse_settings(std::string_view text)
             number(out.volume);
         else if (key == "linger_seconds")
             number(out.linger_seconds);
+        else if (key == "always_connected" && (value == "true" || value == "false"))
+            out.always_connected = value == "true";
         else if (key == "show_titles" && (value == "true" || value == "false"))
             out.show_titles = value == "true";
     }

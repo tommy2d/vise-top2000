@@ -368,7 +368,7 @@ struct LivePlayer::Impl {
 
     bool still_wanted() const noexcept
     {
-        return tuned.load() || since(last_tuned) < settings.linger_seconds * 1000ull;
+        return settings.always_connected || tuned.load() || since(last_tuned) < settings.linger_seconds * 1000ull;
     }
 
     void run() noexcept
@@ -398,7 +398,7 @@ struct LivePlayer::Impl {
         DWORD retry = kFirstRetryMs;
         std::string last_problem;
         for (;;) {
-            if (!tuned.load()) {
+            if (!settings.always_connected && !tuned.load()) {
                 if (pause(50u))
                     return;
                 continue;

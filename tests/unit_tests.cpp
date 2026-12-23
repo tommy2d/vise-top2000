@@ -103,6 +103,8 @@ int main()
     IcyStream plain(0u);
     std::vector<std::uint8_t> same;
     check(!plain.split(wire, same) && same == wire, "a stream without titles passes through");
+    check(defaults.always_connected && !parse_settings("always_connected = false").always_connected,
+          "always_connected");
     check(!parse_settings("show_titles = false").show_titles && parse_settings("show_titles = x").show_titles,
           "show_titles");
 
