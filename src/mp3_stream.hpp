@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Turns an endless MP3 byte stream, joined at any point, into 16-bit PCM.
 

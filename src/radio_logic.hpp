@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Portable parts of the plugin: settings, station detection and the volume ramp.
 
@@ -16,7 +17,9 @@ struct Settings {
     std::string url = "https://icecast.omroep.nl/radio2-bb-mp3";
     std::string label = "NPO Radio 2 Top 2000";
     std::string tile = "top2000/tile.png"; // relative to the scripts folder; empty: no tile
-    float volume = 0.8f;                      // 0..1
+    bool native = true;                       // a station of the game itself; false: played over the game
+    float boost_db = 6.0f;                    // native: the game plays its radio quietly
+    float volume = 0.8f;                      // not native: 0..1
     bool always_connected = true;             // from game start, so tuning in is instant
     std::uint32_t linger_seconds = 120u;      // otherwise: stay connected this long after tuning away
     bool show_titles = true;
@@ -60,6 +63,10 @@ inline Settings parse_settings(std::string_view text)
             out.label = value;
         else if (key == "tile")
             out.tile = value;
+        else if (key == "native" && (value == "true" || value == "false"))
+            out.native = value == "true";
+        else if (key == "boost_db")
+            number(out.boost_db);
         else if (key == "volume")
             number(out.volume);
         else if (key == "linger_seconds")
@@ -70,6 +77,7 @@ inline Settings parse_settings(std::string_view text)
             out.show_titles = value == "true";
     }
     out.volume = std::isfinite(out.volume) ? std::clamp(out.volume, 0.0f, 1.0f) : 0.8f;
+    out.boost_db = std::isfinite(out.boost_db) ? std::clamp(out.boost_db, -24.0f, 18.0f) : 6.0f;
     out.linger_seconds = std::min(out.linger_seconds, 3600u);
     return out;
 }
@@ -90,6 +98,20 @@ inline std::uint32_t changed_station(std::span<const std::uint32_t> before,
         found = after[i];
     }
     return found;
+}
+
+struct Song {
+    std::string artist;
+    std::string title;
+};
+
+// "Artist - Title", as the stream sends it. Without a dash it is all title.
+inline Song split_song(const std::string& text)
+{
+    const auto dash = text.find(" - ");
+    if (dash == std::string::npos)
+        return {{}, text};
+    return {std::string(trim(text.substr(0u, dash))), std::string(trim(text.substr(dash + 3u)))};
 }
 
 // Moves `current` towards `target` without clicks: full scale in fade_ms.

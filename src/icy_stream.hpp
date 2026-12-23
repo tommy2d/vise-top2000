@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Splits an Icecast stream with in-band titles into MP3 bytes and song titles.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "live_player.hpp"
 
 #include "icy_stream.hpp"
@@ -31,7 +32,7 @@ namespace {
 constexpr ULONGLONG kTickTimeoutMs = 300u;    // no game tick for this long: mute
 constexpr std::uint32_t kBlocksPerSecond = 5u; // 200 ms per XAudio2 buffer
 constexpr std::uint32_t kStartBlocks = 8u;     // 1.6 s buffered before sound starts
-constexpr std::uint32_t kMaxBlocks = 40u;      // 8 s; past it the server has to wait
+constexpr std::uint64_t kFullMs = 8000u;       // buffered; past it the server has to wait
 constexpr ULONGLONG kDecoderDelayMs = 700u;    // MP3 the decoder holds back, at 192 kbit/s
 constexpr DWORD kFirstRetryMs = 1000u;
 constexpr DWORD kLastRetryMs = 30000u;
@@ -327,7 +328,10 @@ private:
 } // namespace
 
 struct LivePlayer::Impl {
-    explicit Impl(Settings s) : settings(std::move(s)), worker([this] { run(); }) {}
+    Impl(Settings s, Broadcast& b)
+        : settings(std::move(s)), broadcast(b), through_game(settings.native), worker([this] { run(); })
+    {
+    }
 
     ~Impl()
     {
@@ -440,8 +444,12 @@ struct LivePlayer::Impl {
         std::array<std::uint8_t, 4096> bytes{};
         std::size_t undecoded = 0u;
         for (;;) {
-            std::uint32_t queued = 0u;
-            while ((queued = output.pump()) >= kMaxBlocks) {
+            const auto buffered = [&]() -> std::uint64_t {
+                return through_game.load() ? broadcast.ahead(::GetTickCount64()) * 1000u / Broadcast::kRate
+                                           : output.pump() * (1000u / kBlocksPerSecond);
+            };
+            std::uint64_t queued_ms = 0u;
+            while ((queued_ms = buffered()) >= kFullMs) {
                 if (pause(50u) || !still_wanted())
                     return std::nullopt;
                 if (output.lost())
@@ -453,12 +461,14 @@ struct LivePlayer::Impl {
             if (got == 0u)
                 return "stream: the connection dropped";
             if (auto title = icy.split(std::span(bytes).first(got), audio))
-                add_title(std::move(*title), queued * (1000u / kBlocksPerSecond) + kDecoderDelayMs);
+                add_title(std::move(*title), queued_ms + kDecoderDelayMs);
             mp3.push(audio);
             undecoded += audio.size();
             while (mp3.next(pcm)) {
                 undecoded = 0u;
-                if (!output.add(pcm))
+                if (through_game.load())
+                    broadcast.push(pcm.samples, pcm.channels, pcm.rate);
+                else if (!output.add(pcm))
                     return "no working sound device";
                 if (!played) {
                     played = true;
@@ -476,6 +486,8 @@ struct LivePlayer::Impl {
     };
 
     const Settings settings;
+    Broadcast& broadcast;
+    std::atomic<bool> through_game;
     std::atomic<bool> tuned{false};
     std::atomic<ULONGLONG> last_tick{0u};
     std::atomic<ULONGLONG> last_tuned{0u};
@@ -487,7 +499,10 @@ struct LivePlayer::Impl {
     std::thread worker;           // last: it uses everything above
 };
 
-LivePlayer::LivePlayer(Settings settings) : impl_(std::make_unique<Impl>(std::move(settings))) {}
+LivePlayer::LivePlayer(Settings settings, Broadcast& broadcast)
+    : impl_(std::make_unique<Impl>(std::move(settings), broadcast))
+{
+}
 LivePlayer::~LivePlayer() = default;
 
 void LivePlayer::update(bool tuned) noexcept
@@ -498,6 +513,8 @@ void LivePlayer::update(bool tuned) noexcept
         impl_->last_tuned.store(now);
     impl_->tuned.store(tuned);
 }
+
+void LivePlayer::play_outside_game() noexcept { impl_->through_game.store(false); }
 
 std::string LivePlayer::title()
 {

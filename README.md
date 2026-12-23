@@ -1,11 +1,13 @@
 # Top 2000 (`vise-top2000.asi`)
 
-A plugin for [VISE](https://github.com/letilav0/VISE). Puts the station "NPO Radio 2 Top 2000" on the in-game radio wheel and plays the live broadcast of NPO Radio 2 while it is tuned in.
+A plugin for [VISE](https://github.com/letilav0/VISE). Adds the station "NPO Radio 2 Top 2000" to the in-game radio wheel, with the live broadcast of NPO Radio 2.
 The Top 2000 runs from Christmas Day to 31 December; the rest of the year the station plays regular NPO Radio 2.
 
+- It is a station of the game itself: the sound comes from the car, is muffled outside it and follows the
+  game's radio volume, and all stock stations stay on the wheel.
 - The broadcast never pauses. Tune away, or pause the game, and you come back to what is on air now.
-- It shows the artist and song (or the programme) after you tune in and whenever it changes.
-- It fades out when you change station, turn the radio off, or pause the game.
+- The wheel shows the artist and song (or the programme). A notice shows it too, after you tune in and
+  whenever it changes.
 - It connects when the game starts and stays connected, so tuning in is instant. That uses about 86 MB an
   hour; set `always_connected = false` in the `.ini` to connect only when you tune in.
 - After a dropped connection it reconnects by itself, waiting 1 s at first and up to 30 s.
@@ -23,12 +25,15 @@ The settings (stream address, name, tile, volume) are explained in the `.ini`.
 
 ## Limits
 
+- **Not yet tested in the game itself**, only against stand-ins for the game and VISE.
 - Windows builds of VISE only (Wine and Proton included), game build `1.0.2.1`.
-- VISE's `radio.station_add` replaces a stock station on the wheel, WKTT first, until the game restarts.
-  Its [docs](https://github.com/letilav0/VISE/blob/main/docs/ui/radio.md) list it as not yet run in game.
-- The sound does not pass through the game's mixer: the game's music slider does not change it, and it
-  is not muffled outside the car. Use `volume` in the `.ini`.
+- Do not install it together with the Custom Radio plugin: both change the same parts of the game.
 - `assets/tile.png` is a plain placeholder, not the station's logo.
+
+If the game is not as the native station expects (another version, for one), the plugin says why in
+`vise.log` and falls back to VISE's own `radio.station_add`. The station then replaces a stock one, WKTT
+first, and plays over the game: not muffled, and with the loudness set by `volume` in the `.ini`. Set
+`native = false` to choose that yourself, for example if the game misbehaves with the native station.
 
 ## Build
 
@@ -43,7 +48,10 @@ cmake --build build --config Release
 
 This makes `vise-top2000.asi`. The unit tests also build on Linux, where `VISE_ROOT` is not needed.
 
-`top2000_drive` runs the finished `.asi` outside the game, through tuning, pausing and quitting, against
-a stand-in `vise_core.dll`. Put the `.ini` beside the `.asi` and pass it the path of the `.asi`.
+`top2000_drive` runs the finished `.asi` outside the game, through tuning, pausing, loading a save and
+quitting, against stand-ins for the game (`tests/fake_game.cpp`) and `vise_core.dll`. Put the `.ini` beside the `.asi` and pass it the path of the `.asi`.
 
-MP3 decoding is [minimp3](https://github.com/lieff/minimp3) (CC0), in `third_party/`.
+## Licence
+
+GPL-3.0-or-later. The native station is ported from
+work by kunaiss and mastersword64. `NOTICE.md` credits and links it, and lists the libraries used.

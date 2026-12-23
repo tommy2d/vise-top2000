@@ -1,7 +1,7 @@
 # The Top 2000 on the in-game radio wheel (vise-top2000.asi).
 # Needs a VISE checkout for its headers: -DVISE_ROOT=<path>.
 cmake_minimum_required(VERSION 3.24)
-project(ViseTop2000 VERSION 1.0.0 LANGUAGES CXX)
+project(ViseTop2000 VERSION 2.0.0 LANGUAGES C CXX)
 include(CTest)
 
 set(VISE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/VISE" CACHE PATH "VISE source tree")
@@ -26,8 +26,17 @@ function(top2000_options target)
 endfunction()
 
 if(WIN32)
+    add_library(top2000_minhook STATIC
+        third_party/minhook/src/buffer.c third_party/minhook/src/hook.c
+        third_party/minhook/src/trampoline.c third_party/minhook/src/hde/hde64.c)
+    target_include_directories(top2000_minhook PUBLIC third_party/minhook/include)
+    set_property(TARGET top2000_minhook PROPERTY
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
     add_library(vise_top2000_asi MODULE
-        src/plugin_entry.cpp src/live_player.cpp src/mp3_stream.cpp)
+        src/plugin_entry.cpp src/live_player.cpp src/mp3_stream.cpp
+        src/native_station.cpp src/game_memory.cpp)
+    target_link_libraries(vise_top2000_asi PRIVATE top2000_minhook)
     target_include_directories(vise_top2000_asi PRIVATE
         "${VISE_ROOT}/sdk/include" "${VISE_ROOT}/core/include")
     target_compile_definitions(vise_top2000_asi PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
@@ -49,7 +58,7 @@ if(BUILD_TESTING)
             "${VISE_ROOT}/sdk/include" "${VISE_ROOT}/core/include")
         set_target_properties(top2000_fake_core PROPERTIES PREFIX "" OUTPUT_NAME "vise_core")
         top2000_options(top2000_fake_core)
-        add_executable(top2000_drive tests/drive.cpp)
+        add_executable(top2000_drive tests/drive.cpp tests/fake_game.cpp)
         target_include_directories(top2000_drive PRIVATE "${VISE_ROOT}/sdk/include")
         top2000_options(top2000_drive)
     endif()

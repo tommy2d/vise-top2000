@@ -1,5 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Runs the built .asi through a listening session against tests/fake_core.cpp.
-// Usage: top2000_drive <vise-top2000.asi>   (vise_core.dll beside this exe)
+// Usage: top2000_drive <vise-top2000.asi> [other-version]
+// (vise_core.dll beside this exe). other-version: a game the native station
+// does not know, so the plugin has to fall back.
+#include "fake_game.hpp"
+
 #include <vise.h>
 #include <vise_natives.hpp>
 
@@ -7,6 +12,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 namespace {
 std::uint32_t* wheel = nullptr;
@@ -42,22 +48,29 @@ vise_status_t VISE_CALL native(void*, std::uint64_t hash, vise_native_ctx_v1* c)
     namespace A = vise::natives::AUDIO;
     c->return_count = 1u;
     if (hash == A::GET_NUM_UNLOCKED_RADIO_STATIONS)
-        c->returns[0] = 22u;
+        c->returns[0] = fake_game::wheel().size();
     else if (hash == A::GET_RADIO_STATION_NAME)
-        c->returns[0] = wheel[c->args[0]];
+        c->returns[0] = c->args[0] == 20u && wheel[20] ? wheel[20] : fake_game::wheel()[c->args[0]];
     else if (hash == A::_GET_LOCAL_PLAYER_RADIO_IS_ON)
         c->returns[0] = tuned != 0u;
     else if (hash == A::_GET_PLAYER_RADIO_STATION_HASH)
         c->returns[0] = tuned;
+    else if (hash == vise::natives::HUD::DOES_TEXT_LABEL_EXIST)
+        c->returns[0] = fake_game::label_exists(static_cast<std::uint32_t>(c->args[0]));
     else
         return VISE_ERR_NOT_FOUND;
     return VISE_OK;
 }
+constexpr std::uint32_t kOurs = 1u;
 void phase(const char* what, std::uint32_t station, double seconds, bool ticking = true)
 {
     std::printf("%6llu ms  -- %s\n", ::GetTickCount64() - start, what);
     std::fflush(stdout);
+    if (station == kOurs)
+        station = wheel[20] ? wheel[20] : fake_game::wheel().back();
     tuned = station;
+    fake_game::pause(!ticking);
+    fake_game::tune(station);
     const ULONGLONG end = ::GetTickCount64() + static_cast<ULONGLONG>(seconds * 1000.0);
     while (::GetTickCount64() < end) {
         if (ticking)
@@ -79,8 +92,7 @@ int main(int argc, char** argv)
         reinterpret_cast<void*>(::GetProcAddress(plugin, "vise_plugin_init")));
     const auto shutdown = reinterpret_cast<vise_plugin_shutdown_fn>(
         reinterpret_cast<void*>(::GetProcAddress(plugin, "vise_plugin_shutdown")));
-    for (std::uint32_t i = 0; i < 22u; ++i)
-        wheel[i] = 100u + i;
+    fake_game::start(argc > 2 && std::strcmp(argv[2], "other-version") == 0);
 
     vise_host_api_v1 host{};
     host.size = sizeof(host);
@@ -96,15 +108,27 @@ int main(int argc, char** argv)
     if (init(&host, &info) != VISE_OK || !tick)
         return std::puts("init failed"), 1;
 
-    phase("loading, radio off", 0u, 6.0);
-    phase("stock station", 105u, 2.0);
-    phase("Top 2000", 0xABCD0001u, 8.0);
-    phase("stock station", 105u, 3.0);
-    phase("Top 2000 again", 0xABCD0001u, 4.0);
-    phase("game paused (no ticks)", 0xABCD0001u, 3.0, false);
-    phase("resumed", 0xABCD0001u, 3.0);
+    phase("loading, radio off", 0u, 7.0);
+    phase("stock station", 1005u, 1.0);
+    phase("Top 2000", kOurs, 7.0);
+    const auto show = [] {
+        std::printf("%6llu ms  wheel: %u stations, last: %s\n", ::GetTickCount64() - start,
+                    static_cast<unsigned>(fake_game::wheel().size()),
+                    fake_game::wheel_entry(fake_game::wheel().back()).c_str());
+    };
+    show();
+    phase("stock station", 1005u, 2.0);
+    phase("Top 2000 again", kOurs, 3.0);
+    phase("game paused (no ticks)", kOurs, 3.0, false);
+    phase("resumed", kOurs, 3.0);
+    fake_game::reload();
+    phase("a save was loaded", 0u, 3.0);
+    phase("Top 2000 after the load", kOurs, 3.0);
+    show();
     std::printf("%6llu ms  -- shutdown\n", ::GetTickCount64() - start);
     shutdown(&host);
+    ::Sleep(1500u); // the game's radios outlive the plugin
     std::printf("%6llu ms  done\n", ::GetTickCount64() - start);
-    return ::FreeLibrary(plugin) ? 0 : 1;
+    std::fflush(stdout);
+    ::ExitProcess(0u);
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Stands in for vise_core.dll in drive.cpp: a wheel of 22 stations where
 // station_add swaps slot 20, as VISE does.
 #include <vise/game_ui.hpp>

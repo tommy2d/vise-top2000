@@ -1,9 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // vise-top2000.asi: the Top 2000 (live from NPO Radio 2) as a station on the in-game radio wheel.
 //
-// VISE puts the station on the wheel but has no sound for it. This plugin asks
-// the game which station is on and plays the live stream while it is ours.
+// It is a station of the game itself (native_station). Where that cannot work,
+// it falls back to a station VISE puts in a stock slot, with the sound played
+// over the game (live_player).
 
 #include "live_player.hpp"
+#include "native_station.hpp"
 
 #include <vise.hpp>
 #include <vise_game.hpp>
@@ -22,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -30,6 +34,8 @@ namespace {
 
 constexpr double kAddRetrySeconds = 2.0;
 constexpr double kPollSeconds = 0.1;
+constexpr double kNativeSeconds = 60.0;    // of game time to get the native station ready
+constexpr int kWheelTries = 5;
 constexpr double kTitleAfterSeconds = 1.0; // spinning past on the wheel shows nothing
 
 struct Plugin {
@@ -38,6 +44,13 @@ struct Plugin {
     top2000::Settings settings;
     std::unique_ptr<top2000::LivePlayer> player;
     std::uint64_t tile = 0u;
+    bool native = false;    // still using, or trying, the native station
+    bool named = false;     // hooked, and it has its name
+    bool on_wheel = false;
+    int wheel_fails = 0;
+    double native_time = 0.0;
+    double native_wait = 0.0;
+    std::string wheel_song;
     std::uint32_t station = 0u; // the hash the game reports while we are tuned in
     bool gave_up = false;
     bool tuned = false;
@@ -48,6 +61,30 @@ struct Plugin {
 };
 
 Plugin g;
+
+// Outlives the plugin's shutdown: the game's radios keep reading from it.
+top2000::Broadcast& broadcast()
+{
+    static auto& it = *new top2000::Broadcast;
+    return it;
+}
+
+// Lines from the game's threads. Only the script thread may write the host log.
+struct Lines {
+    std::mutex mutex;
+    std::vector<std::string> waiting;
+};
+Lines& lines()
+{
+    static auto& it = *new Lines;
+    return it;
+}
+void later(const std::string& line)
+{
+    const std::lock_guard lock(lines().mutex);
+    if (lines().waiting.size() < 64u)
+        lines().waiting.push_back(line);
+}
 
 void say(vise_log_level_t level, const std::string& text) { g.host.log(level, "[top2000] " + text); }
 
@@ -84,21 +121,76 @@ std::vector<std::uint32_t> wheel(const vise::game::Audio& audio)
     return hashes;
 }
 
+void say_waiting()
+{
+    const std::lock_guard lock(lines().mutex);
+    for (const auto& line : lines().waiting)
+        say(VISE_LOG_INFO, line);
+    lines().waiting.clear();
+}
+
+// False while the picture has to wait.
+bool load_tile(const vise_gameui_api_v1& ui)
+{
+    if (g.settings.tile.empty() || g.tile != 0u)
+        return true;
+    const auto loaded = ui.picture_load(ui.ctx, g.settings.tile.c_str(), "vise_top2000_tile", &g.tile);
+    if (loaded == VISE_ERR_UNAVAILABLE)
+        return false;
+    if (loaded != VISE_OK) {
+        say(VISE_LOG_WARN, "tile picture '" + g.settings.tile + "' did not load; going on without it");
+        g.settings.tile.clear();
+        g.tile = 0u;
+    }
+    return true;
+}
+
+// One step towards a native station, or a check that it is still there. False
+// when it will not work here.
+bool native_step(double dt)
+{
+    namespace native = top2000::native;
+    const vise::game::NativeInvoker game(g.host);
+    if (g.on_wheel) {
+        (void)native::keep_on_wheel(g.tile);
+        return true;
+    }
+    if (!g.named) {
+        g.native_time += dt;
+        if (g.native_time > kNativeSeconds) {
+            say(VISE_LOG_WARN, "the game did not become ready for a native station");
+            return false;
+        }
+        const auto installed = native::install(&later, broadcast());
+        if (installed != native::State::ready)
+            return installed == native::State::waiting;
+        // Asking for a label makes the game look it up, which is where the name's model comes from.
+        (void)game.call<bool>(vise::natives::HUD::DOES_TEXT_LABEL_EXIST, native::kModelLabel);
+        const auto named = native::name(g.settings.label);
+        if (named != native::State::ready)
+            return named == native::State::waiting;
+        if (!game.call<bool>(vise::natives::HUD::DOES_TEXT_LABEL_EXIST, native::kStation)) {
+            say(VISE_LOG_WARN, "the game does not find the station's name");
+            return false;
+        }
+        g.named = true;
+    }
+    vise_gameui_api_v1 ui{};
+    if (game_ui(ui) && !load_tile(ui))
+        return true;
+    const auto state = native::keep_on_wheel(g.tile);
+    if (state == native::State::ready) {
+        g.on_wheel = true;
+        g.station = native::kStation;
+    }
+    return state != native::State::failed || ++g.wheel_fails < kWheelTries;
+}
+
 void add_station(const vise::game::Audio& audio)
 {
     vise_gameui_api_v1 ui{};
-    if (!game_ui(ui))
-        return; // the core publishes the table once the game is up
-    if (!g.settings.tile.empty() && g.tile == 0u) {
-        const auto loaded = ui.picture_load(ui.ctx, g.settings.tile.c_str(), "vise_top2000_tile", &g.tile);
-        if (loaded == VISE_ERR_UNAVAILABLE)
-            return; // not ready yet
-        if (loaded != VISE_OK) {
-            say(VISE_LOG_WARN, "tile picture '" + g.settings.tile + "' did not load; going on without it");
-            g.settings.tile.clear();
-            g.tile = 0u;
-        }
-    }
+    if (!game_ui(ui) || !load_tile(ui))
+        return;
     const auto before = wheel(audio);
     if (before.empty())
         return;
@@ -156,8 +248,28 @@ void VISE_CALL on_tick(void*, double dt)
 {
     for (const auto& line : g.player->take_log())
         say(VISE_LOG_INFO, line);
+    say_waiting();
+    if (g.native) {
+        top2000::native::tick();
+        g.native_wait -= dt;
+        if (g.native_wait <= 0.0) {
+            const double step = g.named ? kAddRetrySeconds : kPollSeconds;
+            g.native_wait = step;
+            if (!native_step(step)) {
+                say_waiting(); // why
+                say(VISE_LOG_WARN, "no native station here; the broadcast plays over the game instead");
+                g.native = false;
+                g.player->play_outside_game();
+            }
+        }
+        if (const std::string title = g.player->title(); title != g.wheel_song) {
+            const auto song = top2000::split_song(title);
+            top2000::native::song(song.title, song.artist);
+            g.wheel_song = title;
+        }
+    }
     g.wait -= dt;
-    if (g.wait <= 0.0 && !g.gave_up) {
+    if (g.wait <= 0.0 && !g.gave_up && (!g.native || g.on_wheel)) {
         const vise::game::Audio audio(g.host);
         if (g.station == 0u) {
             g.wait = kAddRetrySeconds;
@@ -167,7 +279,7 @@ void VISE_CALL on_tick(void*, double dt)
             g.tuned = audio.is_local_player_radio_on() && audio.get_player_radio_station_hash() == g.station;
         }
     }
-    g.player->update(g.tuned);
+    g.player->update(g.tuned || (g.native && top2000::native::heard(1000u))); // other cars and shops count
     show_title(dt);
 }
 
@@ -180,7 +292,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return status;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto status = vise::fill_info(info, "vise-top2000", "1.0.0", "VISE community"); status != VISE_OK)
+    if (const auto status = vise::fill_info(info, "vise-top2000", "2.0.0", "VISE community"); status != VISE_OK)
         return status;
     if (!api.has_natives()) {
         api.log(VISE_LOG_INFO, "[top2000] no game natives in this host; standby");
@@ -191,7 +303,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         std::ifstream file(settings_path(), std::ios::binary);
         const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
         g.settings = top2000::parse_settings(text);
-        g.player = std::make_unique<top2000::LivePlayer>(g.settings);
+        g.native = g.settings.native;
+        broadcast().set_gain_db(g.settings.boost_db);
+        g.player = std::make_unique<top2000::LivePlayer>(g.settings, broadcast());
         const auto status = api.register_tick(&on_tick, nullptr, &g.tick);
         if (status != VISE_OK)
             g = Plugin{};
@@ -207,7 +321,6 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     if (!g.host || g.host.get() != host)
         return;
     (void)g.host.unregister_tick(g.tick);
-    // The wheel entry stays until the game restarts: VISE cannot unlink it, and
-    // game UI calls are refused on this thread anyway.
+    // The station stays on the wheel, silent, until the game restarts.
     g = Plugin{}; // joins the player's thread
 }

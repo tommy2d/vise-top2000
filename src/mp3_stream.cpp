@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "mp3_stream.hpp"
 
 #if defined(__GNUC__)

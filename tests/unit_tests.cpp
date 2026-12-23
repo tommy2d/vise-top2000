@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "broadcast.hpp"
 #include "icy_stream.hpp"
 #include "mp3_stream.hpp"
 #include "radio_logic.hpp"
@@ -107,6 +109,45 @@ int main()
           "always_connected");
     check(!parse_settings("show_titles = false").show_titles && parse_settings("show_titles = x").show_titles,
           "show_titles");
+
+    check(split_song("Queen - Bohemian Rhapsody").artist == "Queen" &&
+              split_song("a - b - c").title == "b - c" && split_song("News").title == "News",
+          "songs split at the first dash");
+    check(defaults.native && !parse_settings("native = false").native && parse_settings("boost_db = 99").boost_db == 18.0f,
+          "native settings");
+
+    // Each frame's left sample counts up, so a listener's place shows in what it hears.
+    Broadcast cast;
+    const auto second = [&cast](int n) {
+        std::vector<std::int16_t> pcm2(48000u * 2u);
+        for (std::size_t i = 0; i < 48000u; ++i)
+            pcm2[i * 2u] = static_cast<std::int16_t>((static_cast<std::size_t>(n) * 48000u + i) / 48u);
+        cast.push(pcm2, 2u, 48000u);
+    };
+    std::array<std::int16_t, 9600> heard{};
+    Broadcast::Listener car, shop;
+    second(0);
+    check(cast.read(car, heard.data(), 4800u, 1000u) == 0u, "nothing before enough is buffered");
+    for (int n = 1; n < 8; ++n)
+        second(n);
+    check(cast.read(car, heard.data(), 4800u, 1000u) == 4800u && heard[0] <= 1, "plays from the start of the buffer");
+    check(cast.read(car, heard.data(), 480u, 1100u) == 480u && std::abs(heard[0] - 100) <= 1, "and goes on from there");
+    check(cast.read(shop, heard.data(), 480u, 3000u) == 480u && std::abs(heard[0] - 2000) <= 1, "a new radio starts live");
+    check(cast.read(car, heard.data(), 480u, 3000u) == 480u && std::abs(heard[0] - 2000) <= 1, "a paused one comes back live");
+    check(std::abs(static_cast<int>(cast.ahead(3000u)) - 6 * 48000) < 50, "the rest is still ahead");
+    check(cast.read(car, heard.data(), 480u, 60000u) == 0u, "silence when the stream ran out");
+    second(8);
+    check(cast.read(car, heard.data(), 480u, 60010u) == 0u, "until enough is buffered again");
+    second(9);
+    check(cast.read(car, heard.data(), 480u, 60020u) == 480u, "then it plays");
+    Broadcast mono;
+    mono.set_gain_db(18.0f);
+    for (int n = 0; n < 3; ++n)
+        mono.push(std::vector<std::int16_t>(22050u, 30000), 1u, 22050u);
+    check(std::abs(static_cast<int>(mono.ahead(0u)) - 3 * 48000) < 10, "other rates are converted");
+    check(mono.read(car = {}, heard.data(), 4800u, 0u) == 4800u && heard[9000] == heard[9001] &&
+              heard[9000] > 28000 && heard[9000] < 31500,
+          "mono goes to both sides, and loud parts do not clip");
 
     if (failures == 0)
         std::puts("top2000: all checks passed");
