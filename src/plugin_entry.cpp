@@ -5,6 +5,7 @@
 // it falls back to a station VISE puts in a stock slot, with the sound played
 // over the game (live_player).
 
+#include "chart_client.hpp"
 #include "live_player.hpp"
 #include "native_station.hpp"
 
@@ -28,6 +29,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -36,6 +38,7 @@ constexpr double kAddRetrySeconds = 2.0;
 constexpr double kPollSeconds = 0.1;
 constexpr double kNativeSeconds = 60.0;    // of game time to get the native station ready
 constexpr int kWheelTries = 5;
+constexpr double kPartSeconds = 12.0;      // each part of a song's description
 constexpr double kTitleAfterSeconds = 1.0; // spinning past on the wheel shows nothing
 
 struct Plugin {
@@ -51,6 +54,11 @@ struct Plugin {
     double native_time = 0.0;
     double native_wait = 0.0;
     std::string wheel_song;
+    std::unique_ptr<top2000::ChartClient> chart;
+    std::string page;                // whose description is still to be shown
+    std::string described;           // the page shown last: once per song is enough
+    std::vector<std::string> parts;  // of the description, still to be shown
+    double part_wait = 0.0;
     std::uint32_t station = 0u; // the hash the game reports while we are tuned in
     bool gave_up = false;
     bool tuned = false;
@@ -213,7 +221,18 @@ void add_station(const vise::game::Audio& audio)
     say(VISE_LOG_INFO, "'" + g.settings.label + "' is on the radio wheel");
 }
 
+// A line on screen. VISE_ERR_UNAVAILABLE: not at this moment.
+vise_status_t show_notice(int kind, const std::string& text, double seconds)
+{
+    vise_gameui_api_v1 ui{};
+    if (!game_ui(ui))
+        return VISE_ERR_UNAVAILABLE;
+    std::uint32_t id = 0u;
+    return ui.notice_show(ui.ctx, kind, text.c_str(), "", 0u, static_cast<float>(seconds), nullptr, 0u, &id);
+}
+
 // Shows the title a moment after tuning in, and again whenever it changes.
+// Then, in parts, what the station's site tells about the song.
 void show_title(double dt)
 {
     if (!g.settings.show_titles)
@@ -221,26 +240,49 @@ void show_title(double dt)
     if (!g.tuned) {
         g.title_wait = kTitleAfterSeconds;
         g.shown_title.clear();
+        g.page.clear();
+        g.parts.clear();
         return;
     }
     g.title_wait -= dt;
+    g.part_wait -= dt;
     if (g.title_wait > 0.0)
         return;
     g.title_wait = kPollSeconds;
-    const std::string title = g.player->title();
-    vise_gameui_api_v1 ui{};
-    if (title.empty() || title == g.shown_title || !game_ui(ui))
+    if (const std::string title = g.player->title(); !title.empty() && title != g.shown_title) {
+        const auto place = g.chart ? g.chart->find(title) : std::nullopt;
+        std::string text = title;
+        if (place && g.settings.show_positions)
+            text = top2000::clean_title(title.substr(0u, 200u)) + " (" + top2000::describe(*place) + ")";
+        const auto status = show_notice(VISE_GAMEUI_NOTICE_TOAST, text, 0.0);
+        if (status == VISE_OK) {
+            g.shown_title = title;
+            g.page = place && g.settings.show_descriptions && place->page != g.described ? place->page : std::string{};
+            g.parts.clear();
+            g.part_wait = kTitleAfterSeconds;
+        } else if (status == VISE_ERR_UNAVAILABLE) {
+            g.title_wait = kAddRetrySeconds;
+        } else {
+            g.settings.show_titles = false;
+            say(VISE_LOG_WARN,
+                "the game does not take notices (status " + std::to_string(status) + "); titles are off");
+        }
         return;
-    std::uint32_t id = 0u;
-    const auto status =
-        ui.notice_show(ui.ctx, VISE_GAMEUI_NOTICE_TOAST, title.c_str(), "", 0u, 0.0f, nullptr, 0u, &id);
-    if (status == VISE_OK) {
-        g.shown_title = title;
-    } else if (status == VISE_ERR_UNAVAILABLE) {
-        g.title_wait = kAddRetrySeconds;
+    }
+    if (!g.page.empty()) {
+        if (const auto summary = g.chart->summary(g.page)) {
+            g.parts = top2000::notice_parts(*summary);
+            g.described = std::exchange(g.page, {});
+        }
+    }
+    if (g.parts.empty() || g.part_wait > 0.0)
+        return;
+    const auto status = show_notice(VISE_GAMEUI_NOTICE_TIP, g.parts.front(), kPartSeconds);
+    if (status == VISE_ERR_UNAVAILABLE) {
+        g.part_wait = kAddRetrySeconds;
     } else {
-        g.settings.show_titles = false;
-        say(VISE_LOG_WARN, "the game does not take notices (status " + std::to_string(status) + "); titles are off");
+        g.parts.erase(g.parts.begin());
+        g.part_wait = kPartSeconds;
     }
 }
 
@@ -248,6 +290,10 @@ void VISE_CALL on_tick(void*, double dt)
 {
     for (const auto& line : g.player->take_log())
         say(VISE_LOG_INFO, line);
+    if (g.chart) {
+        for (const auto& line : g.chart->take_log())
+            say(VISE_LOG_INFO, line);
+    }
     say_waiting();
     if (g.native) {
         top2000::native::tick();
@@ -292,7 +338,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return status;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto status = vise::fill_info(info, "vise-top2000", "2.0.0", "VISE community"); status != VISE_OK)
+    if (const auto status = vise::fill_info(info, "vise-top2000", "2.1.0", "VISE community"); status != VISE_OK)
         return status;
     if (!api.has_natives()) {
         api.log(VISE_LOG_INFO, "[top2000] no game natives in this host; standby");
@@ -306,6 +352,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         g.native = g.settings.native;
         broadcast().set_gain_db(g.settings.boost_db);
         g.player = std::make_unique<top2000::LivePlayer>(g.settings, broadcast());
+        if (g.settings.show_titles && (g.settings.show_positions || g.settings.show_descriptions))
+            g.chart = std::make_unique<top2000::ChartClient>(g.settings.info_url);
         const auto status = api.register_tick(&on_tick, nullptr, &g.tick);
         if (status != VISE_OK)
             g = Plugin{};
@@ -322,5 +370,5 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
         return;
     (void)g.host.unregister_tick(g.tick);
     // The station stays on the wheel, silent, until the game restarts.
-    g = Plugin{}; // joins the player's thread
+    g = Plugin{}; // joins the player's and the chart's threads
 }

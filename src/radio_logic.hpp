@@ -17,6 +17,9 @@ struct Settings {
     std::string url = "https://icecast.omroep.nl/radio2-bb-mp3";
     std::string label = "NPO Radio 2 Top 2000";
     std::string tile = "top2000/tile.png"; // relative to the scripts folder; empty: no tile
+    std::string info_url = "https://www.nporadio2.nl";
+    bool show_positions = true;               // the song's place in the Top 2000
+    bool show_descriptions = true;            // what the station's site tells about it
     bool native = true;                       // a station of the game itself; false: played over the game
     float boost_db = 6.0f;                    // native: the game plays its radio quietly
     float volume = 0.8f;                      // not native: 0..1
@@ -63,6 +66,12 @@ inline Settings parse_settings(std::string_view text)
             out.label = value;
         else if (key == "tile")
             out.tile = value;
+        else if (key == "info_url" && (value.starts_with("http://") || value.starts_with("https://")))
+            out.info_url = value;
+        else if (key == "show_positions" && (value == "true" || value == "false"))
+            out.show_positions = value == "true";
+        else if (key == "show_descriptions" && (value == "true" || value == "false"))
+            out.show_descriptions = value == "true";
         else if (key == "native" && (value == "true" || value == "false"))
             out.native = value == "true";
         else if (key == "boost_db")

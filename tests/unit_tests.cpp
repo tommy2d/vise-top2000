@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "broadcast.hpp"
+#include "chart.hpp"
 #include "icy_stream.hpp"
 #include "mp3_stream.hpp"
 #include "radio_logic.hpp"
@@ -148,6 +149,56 @@ int main()
     check(mono.read(car = {}, heard.data(), 4800u, 0u) == 4800u && heard[9000] == heard[9001] &&
               heard[9000] > 28000 && heard[9000] < 31500,
           "mono goes to both sides, and loud parts do not clip");
+
+    const auto json = JsonReader::read(R"( {"a":[1,{"b":"x\"\u00e9\ud83c\udfb5\n"},null,[],{}],"n":-42} )");
+    check(json && (*json)["a"].items.size() == 5u && (*json)["a"].items[1]["b"].text == "x\"\xC3\xA9\xF0\x9F\x8E\xB5\n" &&
+              (*json)["n"].number() == -42 && (*json)["no"]["such"].text.empty(),
+          "JSON is read");
+    for (const char* bad : {"", "{", "[1,]", "{\"a\"}", "\"", "\"\\", "\"\\u12", "\"\\ud83c\"", "[1] 2", "{\"a\":\"b"})
+        check(!JsonReader::read(bad), "broken JSON is refused");
+    check(!JsonReader::read(std::string(100000u, '[')), "deep JSON is refused");
+
+    check(plain_name("The Guns N' Roses (Live)") == "gunsnroses" && plain_name("Beyonc\xC3\xA9 & BL\xC3\x98" "F") == "beyoncebl" "of" &&
+              plain_name("R.E.M.") == "rem" && plain_name("Simon and Garfunkel") == plain_name("Simon & Garfunkel"),
+          "names lose what may differ");
+    Chart chart;
+    check(!chart.read("<html>", 2026) && !chart.read("{}", 2026), "something else is not the list");
+    const auto entry = [](const char* artist, const char* title, int now, int then, const char* page) {
+        return std::string("{\"position\":{\"current\":") + std::to_string(now) + ",\"previous\":" + std::to_string(then) +
+               "},\"track\":{\"artist\":\"" + artist + "\",\"title\":\"" + title + "\",\"detailUrl\":" + page + "}}";
+    };
+    check(chart.read("{\"positions\":[" + entry("Of Monsters And Men", "Little Talks", 1647, 1546, "\"/muziek/1\"") + "," +
+                         entry("2Pac ft. Dr. Dre", "California Love", 90, 0, "null") + "," +
+                         entry("Queen", "Somebody To Love", 40, 45, "null") + "," +
+                         entry("George Michael & Queen", "Somebody To Love (Live)", 50, 50, "null") + "]}",
+                     2026) && chart.size() == 4u,
+          "the list is read");
+    const auto told = [&chart](const char* title) {
+        const Place* const place = chart.find(title);
+        return place ? describe(*place) : std::string("-");
+    };
+    check(told("Of Monsters And Men - Little talks") == "#1647, down 101 from 2025" &&
+              chart.find("Of Monsters And Men - Little talks")->page == "/muziek/1",
+          "a song is found whatever its capitals");
+    check(told("2Pac - California Love") == "#90, not in the list of 2025" && chart.find("2Pac - California Love")->page.empty(),
+          "or without its guest");
+    check(told("Queen - Somebody to love") == "#40, up 5 from 2025" &&
+              told("George Michael & Queen - Somebody To Love") == "#50, same as in 2025",
+          "the artist tells versions apart");
+    check(told("NPO Radio 2 - Met Morad - PowNed") == "-" && told("Little Talks") == "-" && told("X - Little Talks") == "-",
+          "other titles are not in the list");
+    check(page_summary("<script id=\"__NEXT_DATA__\" type=\"x\">{\"props\":{\"pageProps\":{\"track\":{\"summary\":"
+                       "\"\\u003cp\\u003eEen &amp;  twee.\\n\\u003c/p\\u003e\"}}}}</script>") == "Een & twee. " &&
+              page_summary("<html>").empty() &&
+              page_summary("<script id=\"__NEXT_DATA__\">{\"props\":{\"pageProps\":{\"track\":{\"summary\":null}}}}</script>").empty(),
+          "the summary of a song page");
+    const auto parts = notice_parts("Een zin van twintig. En nog een langere zin die niet past.", 40u);
+    check(parts.size() == 2u && parts[0] == "Een zin van twintig." && parts[1] == "En nog een langere zin die niet past.",
+          "long text is cut after a sentence");
+    std::string joined;
+    for (const auto& part : notice_parts(accents + accents, 101u))
+        joined += part;
+    check(notice_parts("").empty() && joined == accents + accents, "or between letters");
 
     if (failures == 0)
         std::puts("top2000: all checks passed");
