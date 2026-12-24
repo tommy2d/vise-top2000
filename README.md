@@ -38,7 +38,8 @@ The settings (stream address, name, tile, volume) are explained in the `.ini`.
 - Do not install it together with the Custom Radio plugin: both change the same parts of the game.
 - The list, places, texts and covers come from nporadio2.nl, and the picture hosts it uses, while you play.
   They are not part of this project, and if the site changes, titles go on without them.
-- `assets/tile.png` is a plain placeholder, not the station's logo.
+- `assets/tile.png` shows the logo of the NPO Radio 2 Top 2000, which belongs to the NPO and is not under this
+  project's licence.
 - This is a fan project, not made or approved by the NPO, NPO Radio 2 or the makers of the game.
 
 If the game is not as the native station expects (another version, for one), the plugin says why in

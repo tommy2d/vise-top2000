@@ -22,4 +22,5 @@ The place and look of the song panel (`src/panel.cpp`) follow its "Now playing" 
 - [MinHook](https://github.com/TsudaKageyu/minhook), BSD 2-Clause: `third_party/minhook/LICENSE.txt`.
 - [minimp3](https://github.com/lieff/minimp3), CC0: `third_party/minimp3/LICENSE`.
 
-NPO Radio 2 and Top 2000 are names of the NPO. This project is not affiliated with it.
+NPO Radio 2 and Top 2000 are names of the NPO, and the logo in `assets/tile.png` is theirs; it is not covered by
+the GPL. This project is not affiliated with it.
