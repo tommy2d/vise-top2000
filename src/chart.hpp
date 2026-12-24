@@ -7,7 +7,10 @@
 #include "radio_logic.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,7 +21,9 @@ struct Place {
     int now = 0;
     int before = 0;    // last year; 0 when it was not in the list
     int year = 0;
-    std::string page;  // path of the song's page; empty when it has none
+    std::string page;    // paths on the site; empty when the song has none
+    std::string history;
+    std::string cover;   // address of a picture
 };
 
 // Letters and digits only, without accents, bracketed notes ("(Albumversie)")
@@ -71,10 +76,14 @@ public:
             Song song{plain_name(track["artist"].text), plain_name(track["title"].text)};
             if (song.title.empty() || position["current"].number() <= 0)
                 continue;
-            const std::string& page = track["detailUrl"].text;
-            songs_.emplace(song.title, Listed{song.artist, Place{position["current"].number(),
-                                                                 position["previous"].number(), year,
-                                                                 page.starts_with('/') ? page : std::string{}}});
+            const auto starting = [&track](std::string_view key, std::string_view start) {
+                const std::string& text = track[key].text;
+                return text.starts_with(start) ? text : std::string{};
+            };
+            songs_.emplace(song.title,
+                           Listed{song.artist, Place{position["current"].number(), position["previous"].number(), year,
+                                                     starting("detailUrl", "/"), starting("historyUrl", "/"),
+                                                     starting("coverUrl", "http")}});
         }
         return !songs_.empty();
     }
@@ -112,27 +121,88 @@ private:
     std::multimap<std::string, Listed> songs_; // by title
 };
 
-// "#1647, down 101 from 2025"
-inline std::string describe(const Place& place)
+// "101 omlaag": against last year. In Dutch, like the station.
+inline std::string change(const Place& place)
 {
-    const std::string now = "#" + std::to_string(place.now), before = std::to_string(place.year - 1);
+    const std::string before = std::to_string(place.year - 1);
     if (place.before <= 0)
-        return now + ", not in the list of " + before;
+        return "niet in de lijst van " + before;
     if (place.before == place.now)
-        return now + ", same as in " + before;
-    return now + (place.now < place.before ? ", up " : ", down ") + std::to_string(std::abs(place.now - place.before)) +
-           " from " + before;
+        return "gelijk aan " + before;
+    return std::to_string(std::abs(place.now - place.before)) + (place.now < place.before ? " omhoog" : " omlaag") +
+           " t.o.v. " + before;
+}
+
+// "#1647, 101 omlaag t.o.v. 2025"
+inline std::string describe(const Place& place) { return "#" + std::to_string(place.now) + ", " + change(place); }
+
+struct YearPlace {
+    int year = 0;
+    int place = 0;
+};
+
+// What the site knows about one song. Every part may be missing.
+struct Details {
+    std::string summary;
+    int release = 0;                  // year
+    std::vector<YearPlace> history;   // the years it was in the list, oldest first
+    std::vector<std::uint8_t> cover;  // RGBA pixels
+};
+
+// "Hoogste: #31 in 2005 \xC2\xB7 28 keer in de lijst"
+inline std::string record_line(const std::vector<YearPlace>& history)
+{
+    if (history.empty())
+        return {};
+    if (history.size() == 1u)
+        return "Voor het eerst in de lijst";
+    const YearPlace best = *std::ranges::min_element(history, {}, &YearPlace::place);
+    return "Hoogste: #" + std::to_string(best.place) + " in " + std::to_string(best.year) + " \xC2\xB7 " +
+           std::to_string(history.size()) + " keer in de lijst";
+}
+
+// The page data that nporadio2.nl puts in its HTML.
+inline std::optional<Json> page_data(std::string_view html)
+{
+    const auto script = html.find("id=\"__NEXT_DATA__\"");
+    const auto start = script == std::string_view::npos ? script : html.find('>', script);
+    const auto end = start == std::string_view::npos ? start : html.find("</script>", start);
+    return end == std::string_view::npos ? std::nullopt : JsonReader::read(html.substr(start + 1u, end - start - 1u));
+}
+
+// The number of the song on a history page; 0 when there is none.
+inline int page_song_id(std::string_view html)
+{
+    const auto data = page_data(html);
+    return data ? (*data)["props"]["pageProps"]["initialTrack"]["id"].number() : 0;
+}
+
+// From /api/statistics/positions/track/<id>. The site gives some songs the
+// history of another one, so it only counts when it ends at `place`.
+inline void read_history(std::string_view json, const Place& place, Details& out)
+{
+    const auto parsed = JsonReader::read(json);
+    if (!parsed)
+        return;
+    std::vector<YearPlace> history;
+    int release = 0;
+    for (const Json& entry : parsed->items) {
+        const YearPlace year{entry["name"].number(), entry["position"].number()};
+        if (year.year < 1999 || year.place <= 0 || (!history.empty() && year.year <= history.back().year))
+            continue;
+        history.push_back(year);
+        release = entry["release_year"].number();
+    }
+    if (history.empty() || history.back().year != place.year || history.back().place != place.now)
+        return;
+    out.history = std::move(history);
+    out.release = release > 1000 && release <= place.year ? release : 0;
 }
 
 // What a song page tells about the song; empty when it tells nothing.
 inline std::string page_summary(std::string_view html)
 {
-    const auto script = html.find("id=\"__NEXT_DATA__\"");
-    const auto start = script == std::string_view::npos ? script : html.find('>', script);
-    const auto end = start == std::string_view::npos ? start : html.find("</script>", start);
-    if (end == std::string_view::npos)
-        return {};
-    const auto parsed = JsonReader::read(html.substr(start + 1u, end - start - 1u));
+    const auto parsed = page_data(html);
     if (!parsed)
         return {};
     const std::string& raw = (*parsed)["props"]["pageProps"]["track"]["summary"].text;

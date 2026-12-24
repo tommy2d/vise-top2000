@@ -15,6 +15,8 @@ Changed here in December 2026: cut down to one station with a live source and a 
 listening radios share one live position, the files are merged and rewritten, and memory is read and
 written without compiler-specific exception handling.
 
+The place and look of the song panel (`src/panel.cpp`) follow its "Now playing" card; the code is new.
+
 ## Libraries
 
 - [MinHook](https://github.com/TsudaKageyu/minhook), BSD 2-Clause: `third_party/minhook/LICENSE.txt`.

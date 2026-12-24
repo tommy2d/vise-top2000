@@ -1,7 +1,7 @@
 # The Top 2000 on the in-game radio wheel (vise-top2000.asi).
 # Needs a VISE checkout for its headers: -DVISE_ROOT=<path>.
 cmake_minimum_required(VERSION 3.24)
-project(ViseTop2000 VERSION 2.1.0 LANGUAGES C CXX)
+project(ViseTop2000 VERSION 2.2.0 LANGUAGES C CXX)
 include(CTest)
 
 set(VISE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/VISE" CACHE PATH "VISE source tree")
@@ -35,6 +35,7 @@ if(WIN32)
 
     add_library(vise_top2000_asi MODULE
         src/plugin_entry.cpp src/live_player.cpp src/mp3_stream.cpp src/chart_client.cpp
+        src/panel.cpp src/cover.cpp
         src/native_station.cpp src/game_memory.cpp)
     target_link_libraries(vise_top2000_asi PRIVATE top2000_minhook)
     target_include_directories(vise_top2000_asi PRIVATE

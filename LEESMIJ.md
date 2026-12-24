@@ -6,8 +6,9 @@ live-uitzending van NPO Radio 2. De Top 2000 loopt van eerste kerstdag tot en me
 het jaar hoor je gewoon NPO Radio 2.
 
 - Afstemmen gaat direct: de plugin maakt verbinding zodra het spel start.
-- Je ziet de artiest en het nummer, de plek in de Top 2000 en het verschil met vorig jaar.
-- Daarna volgt wat de site van NPO Radio 2 over het nummer vertelt, als daar iets over staat.
+- Bij elk nummer verschijnt een paneel met de hoes, de plek in de Top 2000, het verschil met vorig jaar, de
+  hoogste plek ooit, een grafiek vanaf 1999 en het verhaal achter het nummer. Wat de site van NPO Radio 2
+  niet heeft, blijft weg.
 
 ## Wat heb je nodig?
 
@@ -31,6 +32,6 @@ Verwijderen: haal `vise-top2000.asi` en `vise-top2000.ini` uit `plugins`, en de 
 - Nog steeds mis? Maak een [issue](https://github.com/tommy2d/vise-top2000/issues) aan, met de regels uit
   `vise.log` waar `[top2000]` in staat.
 
-In `vise-top2000.ini` kun je ook het volume aanpassen en de meldingen uitzetten.
+In `vise-top2000.ini` kun je ook het volume aanpassen en het paneel verplaatsen, langer laten staan of uitzetten.
 
 *Dit is een fanproject. Het is niet gemaakt of goedgekeurd door de NPO, NPO Radio 2 of de makers van het spel.*

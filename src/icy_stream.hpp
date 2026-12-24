@@ -35,9 +35,9 @@ inline std::size_t utf8_length(std::string_view s) noexcept
     return length;
 }
 
-// The title as text the game can show: at most 255 bytes of UTF-8 with no
+// The title as text the game can show: at most `most` bytes of UTF-8 with no
 // control characters or text markup (~r~, <font>). Older encoders send Latin-1.
-inline std::string clean_title(std::string_view raw)
+inline std::string clean_title(std::string_view raw, std::size_t most = 255u)
 {
     std::string out;
     while (!raw.empty()) {
@@ -52,7 +52,7 @@ inline std::string clean_title(std::string_view raw)
         } else if (first >= 0x20u && first != 0x7Fu && first != '~' && first != '<' && first != '>') {
             piece = raw[0];
         }
-        if (out.size() + piece.size() > 255u)
+        if (out.size() + piece.size() > most)
             break;
         out += piece;
         raw.remove_prefix(std::max<std::size_t>(length, 1u));
@@ -60,6 +60,8 @@ inline std::string clean_title(std::string_view raw)
     const auto first = out.find_first_not_of(' ');
     return first == std::string::npos ? std::string{} : out.substr(first, out.find_last_not_of(' ') - first + 1u);
 }
+
+inline std::string clean_text(std::string_view raw) { return clean_title(raw, 4096u); }
 
 // `StreamTitle='...';StreamUrl='...';` padded with NULs. Nothing when the block
 // has no title; an empty string when the station cleared it.

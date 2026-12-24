@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-// Fetches the Top 2000 list once, and the page of a song when asked, on a
-// thread of its own.
+// Fetches the Top 2000 list once, and what the site knows about a song when
+// asked, on a thread of its own.
 
 #include "chart.hpp"
 
@@ -22,9 +22,9 @@ public:
     // Nothing while the list is not there, or when the song is not in it.
     [[nodiscard]] std::optional<Place> find(const std::string& title);
 
-    // What the site tells about the song of `page`, once it is fetched. Empty
-    // when it tells nothing.
-    [[nodiscard]] std::optional<std::string> summary(const std::string& page);
+    // What the site knows about the song at that place. The first call starts
+    // fetching it; there is nothing until that is done.
+    [[nodiscard]] std::shared_ptr<const Details> details(const Place& place);
 
     // Lines for the host log.
     [[nodiscard]] std::vector<std::string> take_log();

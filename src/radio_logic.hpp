@@ -26,6 +26,9 @@ struct Settings {
     bool always_connected = true;             // from game start, so tuning in is instant
     std::uint32_t linger_seconds = 120u;      // otherwise: stay connected this long after tuning away
     bool show_titles = true;
+    bool show_panel = true;                   // the song in a panel; false: in the game's own messages
+    float panel_seconds = 25.0f;              // 0: as long as the station is on
+    bool panel_right = false;
 };
 
 inline std::string_view trim(std::string_view s) noexcept
@@ -68,6 +71,12 @@ inline Settings parse_settings(std::string_view text)
             out.tile = value;
         else if (key == "info_url" && (value.starts_with("http://") || value.starts_with("https://")))
             out.info_url = value;
+        else if (key == "show_panel" && (value == "true" || value == "false"))
+            out.show_panel = value == "true";
+        else if (key == "panel_seconds")
+            number(out.panel_seconds);
+        else if (key == "panel_side" && (value == "left" || value == "right"))
+            out.panel_right = value == "right";
         else if (key == "show_positions" && (value == "true" || value == "false"))
             out.show_positions = value == "true";
         else if (key == "show_descriptions" && (value == "true" || value == "false"))
@@ -86,6 +95,7 @@ inline Settings parse_settings(std::string_view text)
             out.show_titles = value == "true";
     }
     out.volume = std::isfinite(out.volume) ? std::clamp(out.volume, 0.0f, 1.0f) : 0.8f;
+    out.panel_seconds = std::isfinite(out.panel_seconds) ? std::clamp(out.panel_seconds, 0.0f, 600.0f) : 25.0f;
     out.boost_db = std::isfinite(out.boost_db) ? std::clamp(out.boost_db, -24.0f, 18.0f) : 6.0f;
     out.linger_seconds = std::min(out.linger_seconds, 3600u);
     return out;

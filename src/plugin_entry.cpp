@@ -8,6 +8,7 @@
 #include "chart_client.hpp"
 #include "live_player.hpp"
 #include "native_station.hpp"
+#include "panel.hpp"
 
 #include <vise.hpp>
 #include <vise_game.hpp>
@@ -22,6 +23,7 @@
 #endif
 #include <windows.h>
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -38,6 +40,7 @@ constexpr double kAddRetrySeconds = 2.0;
 constexpr double kPollSeconds = 0.1;
 constexpr double kNativeSeconds = 60.0;    // of game time to get the native station ready
 constexpr int kWheelTries = 5;
+constexpr double kDetailSeconds = 4.0;     // the panel waits this long for what the site knows
 constexpr double kPartSeconds = 12.0;      // each part of a song's description
 constexpr double kTitleAfterSeconds = 1.0; // spinning past on the wheel shows nothing
 
@@ -55,8 +58,15 @@ struct Plugin {
     double native_wait = 0.0;
     std::string wheel_song;
     std::unique_ptr<top2000::ChartClient> chart;
-    std::string page;                // whose description is still to be shown
-    std::string described;           // the page shown last: once per song is enough
+    std::optional<top2000::Place> place; // of the song whose details are still to be shown
+    int described = 0;               // the place shown last in messages: once per song is enough
+    vise_handle_t hud{};
+    bool hud_on = false;
+    double hud_wait = 0.0;
+    std::string panel_title;         // the song in the panel
+    double panel_age = 0.0;          // seconds since its title came
+    double panel_shown = 0.0;        // seconds on screen
+    std::shared_ptr<const top2000::Details> panel_details;
     std::vector<std::string> parts;  // of the description, still to be shown
     double part_wait = 0.0;
     std::uint32_t station = 0u; // the hash the game reports while we are tuned in
@@ -221,6 +231,128 @@ void add_station(const vise::game::Audio& audio)
     say(VISE_LOG_INFO, "'" + g.settings.label + "' is on the radio wheel");
 }
 
+// What the overlay's thread draws.
+struct Screen {
+    std::mutex mutex;
+    std::shared_ptr<const top2000::Panel> panel; // under mutex
+    std::atomic<float> alpha{0.0f};
+    std::atomic<bool> right{false};
+    std::atomic<ULONGLONG> ticked{0u};
+    std::atomic<ULONGLONG> drawn{0u};
+    std::uint32_t canvas = 0u;                   // the overlay's thread only, from here
+    std::shared_ptr<const top2000::Panel> painted;
+    bool has_cover = false;
+};
+Screen& screen()
+{
+    static auto& it = *new Screen;
+    return it;
+}
+
+void VISE_CALL on_hud(void*, const vise_draw_api_v1* draw)
+{
+    if (!draw || draw->size < offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(draw->destroy_canvas))
+        return;
+    Screen& s = screen();
+    s.drawn.store(::GetTickCount64());
+    const float alpha = s.alpha.load();
+    const ULONGLONG ticked = s.ticked.load();
+    if (alpha <= 0.0f || ::GetTickCount64() - ticked > 300u) // no ticks: the game is paused or loading
+        return;
+    std::shared_ptr<const top2000::Panel> panel;
+    {
+        const std::lock_guard lock(s.mutex);
+        panel = s.panel;
+    }
+    if (!panel)
+        return;
+    if (panel != s.painted) {
+        const auto& cover = panel->details.cover;
+        if (!cover.empty() && s.canvas == 0u)
+            s.canvas = draw->create_canvas(draw->ctx, top2000::kCoverSize, top2000::kCoverSize);
+        s.has_cover = !cover.empty() && s.canvas != 0u &&
+                      draw->update_canvas(draw->ctx, s.canvas, cover.data(), cover.size(), top2000::kCoverSize * 4u) != 0;
+        s.painted = panel;
+    }
+    (void)top2000::draw_panel(*draw, *panel, s.has_cover ? s.canvas : 0u, s.right.load(), alpha);
+}
+
+// True while VISE's overlay is there to draw the panel. It starts a while
+// after the game, and players can turn it off.
+bool overlay_runs(double dt)
+{
+    if (!g.settings.show_panel)
+        return false;
+    g.hud_wait -= dt;
+    if (!g.hud_on && g.hud_wait <= 0.0) {
+        g.hud_wait = kAddRetrySeconds;
+        g.hud_on = g.host.register_hud(&on_hud, nullptr, &g.hud) == VISE_OK;
+    }
+    const ULONGLONG drawn = screen().drawn.load();
+    return g.hud_on && drawn != 0u && ::GetTickCount64() - drawn < 1500u;
+}
+
+std::optional<top2000::Place> place_of(const std::string& title)
+{
+    return g.chart && !title.empty() ? g.chart->find(title) : std::nullopt;
+}
+
+// Keeps the panel on the song being heard, and fades it in and out.
+void run_panel(double dt)
+{
+    Screen& s = screen();
+    s.ticked.store(::GetTickCount64());
+    if (g.tuned && g.title_wait > 0.0) {
+        if (const auto coming = place_of(g.player->next_title()))
+            (void)g.chart->details(*coming); // so that the panel is complete at once
+    }
+    const std::string title = g.tuned && g.title_wait <= 0.0 ? g.player->title() : std::string{};
+    const auto fade = static_cast<float>(dt / 0.3);
+    if (title.empty() || title != g.panel_title) {
+        // The old song goes first.
+        s.alpha.store(std::max(0.0f, s.alpha.load() - fade));
+        if (s.alpha.load() > 0.0f)
+            return;
+        g.panel_title = title;
+        g.panel_age = 0.0;
+        g.panel_shown = 0.0;
+        g.panel_details.reset();
+        const std::lock_guard lock(s.mutex);
+        s.panel.reset();
+        return;
+    }
+    g.panel_age += dt;
+    const auto place = place_of(title);
+    bool changed = false;
+    if (place && !g.panel_details) {
+        g.panel_details = g.chart->details(*place);
+        changed = g.panel_details != nullptr;
+    } else if (const auto next = place_of(g.player->next_title()); next && (!place || next->now != place->now)) {
+        (void)g.chart->details(*next); // so that it is there when the song starts
+    }
+    if (!g.panel_details && place && g.panel_age < kDetailSeconds)
+        return;
+    if (g.panel_shown == 0.0 || changed) {
+        auto panel = std::make_shared<top2000::Panel>();
+        panel->station = g.settings.label;
+        panel->song = top2000::split_song(title);
+        if (place && g.settings.show_positions) {
+            panel->place = place;
+            if (g.panel_details)
+                panel->details = *g.panel_details;
+        } else if (g.panel_details) {
+            panel->details.summary = g.panel_details->summary;
+            panel->details.cover = g.panel_details->cover;
+        }
+        panel->details.summary = g.settings.show_descriptions ? top2000::clean_text(panel->details.summary) : "";
+        const std::lock_guard lock(s.mutex);
+        s.panel = std::move(panel);
+    }
+    g.panel_shown += dt;
+    const bool on = g.settings.panel_seconds <= 0.0f || g.panel_shown < g.settings.panel_seconds;
+    s.alpha.store(std::clamp(s.alpha.load() + (on ? fade : -fade), 0.0f, 1.0f));
+}
+
 // A line on screen. VISE_ERR_UNAVAILABLE: not at this moment.
 vise_status_t show_notice(int kind, const std::string& text, double seconds)
 {
@@ -231,33 +363,22 @@ vise_status_t show_notice(int kind, const std::string& text, double seconds)
     return ui.notice_show(ui.ctx, kind, text.c_str(), "", 0u, static_cast<float>(seconds), nullptr, 0u, &id);
 }
 
-// Shows the title a moment after tuning in, and again whenever it changes.
-// Then, in parts, what the station's site tells about the song.
-void show_title(double dt)
+// Without the panel: the title in one of the game's own messages, and then, in
+// parts, what the station's site tells about the song.
+void run_notices(double dt)
 {
-    if (!g.settings.show_titles)
-        return;
-    if (!g.tuned) {
-        g.title_wait = kTitleAfterSeconds;
-        g.shown_title.clear();
-        g.page.clear();
-        g.parts.clear();
-        return;
-    }
-    g.title_wait -= dt;
     g.part_wait -= dt;
-    if (g.title_wait > 0.0)
+    if (!g.tuned || g.title_wait > 0.0)
         return;
-    g.title_wait = kPollSeconds;
     if (const std::string title = g.player->title(); !title.empty() && title != g.shown_title) {
-        const auto place = g.chart ? g.chart->find(title) : std::nullopt;
+        const auto place = place_of(title);
         std::string text = title;
         if (place && g.settings.show_positions)
             text = top2000::clean_title(title.substr(0u, 200u)) + " (" + top2000::describe(*place) + ")";
         const auto status = show_notice(VISE_GAMEUI_NOTICE_TOAST, text, 0.0);
         if (status == VISE_OK) {
             g.shown_title = title;
-            g.page = place && g.settings.show_descriptions && place->page != g.described ? place->page : std::string{};
+            g.place = place && g.settings.show_descriptions && place->now != g.described ? place : std::nullopt;
             g.parts.clear();
             g.part_wait = kTitleAfterSeconds;
         } else if (status == VISE_ERR_UNAVAILABLE) {
@@ -269,10 +390,11 @@ void show_title(double dt)
         }
         return;
     }
-    if (!g.page.empty()) {
-        if (const auto summary = g.chart->summary(g.page)) {
-            g.parts = top2000::notice_parts(*summary);
-            g.described = std::exchange(g.page, {});
+    if (g.place) {
+        if (const auto details = g.chart->details(*g.place)) {
+            g.parts = top2000::notice_parts(details->summary);
+            g.described = g.place->now;
+            g.place.reset();
         }
     }
     if (g.parts.empty() || g.part_wait > 0.0)
@@ -283,6 +405,26 @@ void show_title(double dt)
     } else {
         g.parts.erase(g.parts.begin());
         g.part_wait = kPartSeconds;
+    }
+}
+
+// Shows the song a moment after tuning in, and again whenever it changes.
+void show_song(double dt)
+{
+    if (!g.settings.show_titles)
+        return;
+    g.title_wait -= dt;
+    if (!g.tuned) {
+        g.title_wait = kTitleAfterSeconds;
+        g.shown_title.clear();
+        g.place.reset();
+        g.parts.clear();
+    }
+    if (overlay_runs(dt)) {
+        run_panel(dt);
+        g.shown_title = g.panel_title; // no message about it when the overlay stops
+    } else {
+        run_notices(dt);
     }
 }
 
@@ -326,7 +468,7 @@ void VISE_CALL on_tick(void*, double dt)
         }
     }
     g.player->update(g.tuned || (g.native && top2000::native::heard(1000u))); // other cars and shops count
-    show_title(dt);
+    show_song(dt);
 }
 
 } // namespace
@@ -338,7 +480,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return status;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto status = vise::fill_info(info, "vise-top2000", "2.1.0", "VISE community"); status != VISE_OK)
+    if (const auto status = vise::fill_info(info, "vise-top2000", "2.2.0", "VISE community"); status != VISE_OK)
         return status;
     if (!api.has_natives()) {
         api.log(VISE_LOG_INFO, "[top2000] no game natives in this host; standby");
@@ -352,6 +494,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         g.native = g.settings.native;
         broadcast().set_gain_db(g.settings.boost_db);
         g.player = std::make_unique<top2000::LivePlayer>(g.settings, broadcast());
+        screen().right.store(g.settings.panel_right);
         if (g.settings.show_titles && (g.settings.show_positions || g.settings.show_descriptions))
             g.chart = std::make_unique<top2000::ChartClient>(g.settings.info_url);
         const auto status = api.register_tick(&on_tick, nullptr, &g.tick);
@@ -369,6 +512,9 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     if (!g.host || g.host.get() != host)
         return;
     (void)g.host.unregister_tick(g.tick);
+    if (g.hud_on)
+        (void)g.host.unregister_hud(g.hud);
+    screen().alpha.store(0.0f);
     // The station stays on the wheel, silent, until the game restarts.
     g = Plugin{}; // joins the player's and the chart's threads
 }

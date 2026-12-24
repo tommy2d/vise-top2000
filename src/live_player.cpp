@@ -406,6 +406,12 @@ std::string LivePlayer::title()
     return !titles.empty() && titles[0].due <= now ? titles[0].text : std::string{};
 }
 
+std::string LivePlayer::next_title()
+{
+    const std::lock_guard lock(impl_->mutex);
+    return impl_->titles.empty() ? std::string{} : impl_->titles.back().text;
+}
+
 std::vector<std::string> LivePlayer::take_log()
 {
     const std::lock_guard lock(impl_->mutex);

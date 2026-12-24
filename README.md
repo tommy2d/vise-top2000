@@ -8,11 +8,13 @@ The Top 2000 runs from Christmas Day to 31 December; the rest of the year the st
 - It is a station of the game itself: the sound comes from the car, is muffled outside it and follows the
   game's radio volume, and all stock stations stay on the wheel.
 - The broadcast never pauses. Tune away, or pause the game, and you come back to what is on air now.
-- The wheel shows the artist and song (or the programme). A notice shows it too, after you tune in and
-  whenever it changes.
-- For a song in the Top 2000, the notice adds its place this year and the change from last year, such as
-  `Billy Joel - Piano Man (#2, same as in 2025)`. After that comes what the station's site tells about
-  the song, in Dutch; not every song has such a text. Both can be turned off in the `.ini`.
+- The wheel shows the artist and song (or the programme). A panel on the left shows more after you tune in
+  and whenever the song changes: the cover, its place this year and the change from last year, the release
+  year, its best place, a graph of its places since 1999, and what the station's site tells about it. The
+  panel is in Dutch, and parts the site does not have are left out.
+- The panel is drawn by VISE's overlay (`enable_overlay` in `vise.ini`, on by default). Without that, or with
+  `show_panel = false`, the game's own messages show the title, the place and the text. The `.ini` also sets
+  how long the panel stays and on which side.
 - It connects when the game starts and stays connected, so tuning in is instant. That uses about 86 MB an
   hour; set `always_connected = false` in the `.ini` to connect only when you tune in.
 - After a dropped connection it reconnects by itself, waiting 1 s at first and up to 30 s.
@@ -34,7 +36,7 @@ The settings (stream address, name, tile, volume) are explained in the `.ini`.
 - Windows builds of VISE only (Wine and Proton included), game build `1.0.2.1`.
 - This project does not contain the game or any part of it, and does not help you get it.
 - Do not install it together with the Custom Radio plugin: both change the same parts of the game.
-- The list and the song texts are read from nporadio2.nl while you play, the way its own pages read them.
+- The list, places, texts and covers come from nporadio2.nl, and the picture hosts it uses, while you play.
   They are not part of this project, and if the site changes, titles go on without them.
 - `assets/tile.png` is a plain placeholder, not the station's logo.
 - This is a fan project, not made or approved by the NPO, NPO Radio 2 or the makers of the game.

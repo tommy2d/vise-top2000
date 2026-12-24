@@ -177,13 +177,13 @@ int main()
         const Place* const place = chart.find(title);
         return place ? describe(*place) : std::string("-");
     };
-    check(told("Of Monsters And Men - Little talks") == "#1647, down 101 from 2025" &&
+    check(told("Of Monsters And Men - Little talks") == "#1647, 101 omlaag t.o.v. 2025" &&
               chart.find("Of Monsters And Men - Little talks")->page == "/muziek/1",
           "a song is found whatever its capitals");
-    check(told("2Pac - California Love") == "#90, not in the list of 2025" && chart.find("2Pac - California Love")->page.empty(),
+    check(told("2Pac - California Love") == "#90, niet in de lijst van 2025" && chart.find("2Pac - California Love")->page.empty(),
           "or without its guest");
-    check(told("Queen - Somebody to love") == "#40, up 5 from 2025" &&
-              told("George Michael & Queen - Somebody To Love") == "#50, same as in 2025",
+    check(told("Queen - Somebody to love") == "#40, 5 omhoog t.o.v. 2025" &&
+              told("George Michael & Queen - Somebody To Love") == "#50, gelijk aan 2025",
           "the artist tells versions apart");
     check(told("NPO Radio 2 - Met Morad - PowNed") == "-" && told("Little Talks") == "-" && told("X - Little Talks") == "-",
           "other titles are not in the list");
@@ -192,6 +192,26 @@ int main()
               page_summary("<html>").empty() &&
               page_summary("<script id=\"__NEXT_DATA__\">{\"props\":{\"pageProps\":{\"track\":{\"summary\":null}}}}</script>").empty(),
           "the summary of a song page");
+    check(page_song_id("<script id=\"__NEXT_DATA__\">{\"props\":{\"pageProps\":{\"initialTrack\":{\"id\":81}}}}</script>") == 81 &&
+              page_song_id("<html>") == 0,
+          "the number on a history page");
+    const char* const years = R"([{"name":"2023","value":null},{"name":"2024","position":58,"release_year":1991},
+        {"name":"2025","position":50,"release_year":1991},{"name":"2026","position":41,"release_year":1991}])";
+    Details details;
+    read_history(years, Place{41, 50, 2026, {}, {}, {}}, details);
+    check(details.history.size() == 3u && details.history[0].year == 2024 && details.release == 1991 &&
+              record_line(details.history) == "Hoogste: #41 in 2026 \xC2\xB7 3 keer in de lijst",
+          "the history of a song");
+    Details other;
+    read_history(years, Place{137, 101, 2026, {}, {}, {}}, other);
+    read_history("[]", Place{41, 50, 2026, {}, {}, {}}, other);
+    read_history("{", Place{41, 50, 2026, {}, {}, {}}, other);
+    check(record_line({{2026, 90}}) == "Voor het eerst in de lijst", "a new song");
+    check(other.history.empty() && other.release == 0, "another song's history is left out");
+    check(parse_settings("panel_side = right\npanel_seconds = -1\nshow_panel = false").panel_right &&
+              parse_settings("panel_seconds = -1").panel_seconds == 0.0f && !parse_settings("show_panel = false").show_panel,
+          "panel settings");
+
     const auto parts = notice_parts("Een zin van twintig. En nog een langere zin die niet past.", 40u);
     check(parts.size() == 2u && parts[0] == "Een zin van twintig." && parts[1] == "En nog een langere zin die niet past.",
           "long text is cut after a sentence");

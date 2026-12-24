@@ -31,6 +31,8 @@ public:
 
     // The song or programme being heard now; empty when unknown.
     [[nodiscard]] std::string title();
+    // The last one received, a few seconds before it is heard.
+    [[nodiscard]] std::string next_title();
 
     // Lines for the host log, which only the game thread may write.
     [[nodiscard]] std::vector<std::string> take_log();

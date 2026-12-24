@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs the built .asi through a listening session against tests/fake_core.cpp.
-// Usage: top2000_drive <vise-top2000.asi> [other-version]
+// Usage: top2000_drive <vise-top2000.asi> [other-version] [no-overlay]
 // (vise_core.dll beside this exe). other-version: a game the native station
 // does not know, so the plugin has to fall back.
 #include "fake_game.hpp"
@@ -10,9 +10,13 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
 
 namespace {
 std::uint32_t* wheel = nullptr;
@@ -61,6 +65,72 @@ vise_status_t VISE_CALL native(void*, std::uint64_t hash, vise_native_ctx_v1* c)
         return VISE_ERR_NOT_FOUND;
     return VISE_OK;
 }
+// The overlay: a thread that draws, and reports what is on screen when that changes.
+std::mutex hud_mutex;
+vise_hud_fn hud = nullptr; // under hud_mutex
+std::string seen;
+float alpha = 0.0f;
+bool overlay = true;
+
+vise_status_t VISE_CALL register_hud(void*, vise_hud_fn fn, void*, vise_handle_t* out)
+{
+    if (!overlay)
+        return VISE_ERR_NOT_SUPPORTED;
+    const std::lock_guard lock(hud_mutex);
+    hud = fn;
+    *out = {2u, 1u};
+    return VISE_OK;
+}
+vise_status_t VISE_CALL unregister_hud(void*, vise_handle_t)
+{
+    const std::lock_guard lock(hud_mutex);
+    hud = nullptr;
+    return VISE_OK;
+}
+vise_draw_api_v1 draw_api()
+{
+    vise_draw_api_v1 d{};
+    d.size = sizeof(d);
+    d.viewport_width = 1920.0f;
+    d.viewport_height = 1080.0f;
+    d.draw_rect = [](void*, float, float, float, float, float, float, float, float a, float) { alpha = std::max(alpha, a); };
+    d.draw_line = [](void*, float, float, float, float, float, float, float, float, float) {};
+    d.draw_text_px = [](void*, float, float, vise_str_view_t t, float, int32_t, float, float, float, float, int32_t) {
+        seen.append(t.data, t.len) += " | ";
+    };
+    d.measure_text_px = [](void*, vise_str_view_t t, float size, int32_t, float* w, float* h) {
+        *w = static_cast<float>(t.len) * size * 0.5f;
+        *h = size;
+    };
+    d.create_canvas = [](void*, uint32_t, uint32_t) -> uint32_t { return 5u; };
+    d.update_canvas = [](void*, uint32_t, const uint8_t* p, size_t n, uint32_t) -> int32_t {
+        const auto* mid = p + n / 2u;
+        std::printf("overlay: cover of %u bytes, middle %u,%u,%u,%u\n", static_cast<unsigned>(n), mid[0], mid[1], mid[2], mid[3]);
+        return 1;
+    };
+    d.draw_canvas = [](void*, uint32_t, float, float, float, float, float, float, float, float) -> int32_t {
+        seen += "[cover] ";
+        return 1;
+    };
+    return d;
+}
+void overlay_thread()
+{
+    const auto draw = draw_api();
+    std::string before;
+    for (;; ::Sleep(16u)) {
+        const std::lock_guard lock(hud_mutex);
+        seen.clear();
+        alpha = 0.0f;
+        if (hud)
+            hud(nullptr, &draw);
+        if (seen != before) {
+            std::printf("%6llu ms  overlay: %s\n", ::GetTickCount64() - start, seen.empty() ? "(nothing)" : seen.c_str());
+            std::fflush(stdout);
+            before = seen;
+        }
+    }
+}
 constexpr std::uint32_t kOurs = 1u;
 void phase(const char* what, std::uint32_t station, double seconds, bool ticking = true)
 {
@@ -92,7 +162,13 @@ int main(int argc, char** argv)
         reinterpret_cast<void*>(::GetProcAddress(plugin, "vise_plugin_init")));
     const auto shutdown = reinterpret_cast<vise_plugin_shutdown_fn>(
         reinterpret_cast<void*>(::GetProcAddress(plugin, "vise_plugin_shutdown")));
-    fake_game::start(argc > 2 && std::strcmp(argv[2], "other-version") == 0);
+    bool other = false;
+    for (int i = 2; i < argc; ++i) {
+        other |= std::strcmp(argv[i], "other-version") == 0;
+        overlay &= std::strcmp(argv[i], "no-overlay") != 0;
+    }
+    fake_game::start(other);
+    std::thread(&overlay_thread).detach();
 
     vise_host_api_v1 host{};
     host.size = sizeof(host);
@@ -101,6 +177,8 @@ int main(int argc, char** argv)
     host.log = &log_line;
     host.register_tick = &register_tick;
     host.unregister_tick = &unregister_tick;
+    host.register_hud = &register_hud;
+    host.unregister_hud = &unregister_hud;
     host.query_capability = &capability;
     host.invoke_native = &native;
     vise_plugin_info_v1 info{};
