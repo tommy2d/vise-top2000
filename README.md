@@ -32,6 +32,7 @@ The settings (stream address, name, tile, volume) are explained in the `.ini`.
 ## Limits
 
 - Windows builds of VISE only (Wine and Proton included), game build `1.0.2.1`.
+- This project does not contain the game or any part of it, and does not help you get it.
 - Do not install it together with the Custom Radio plugin: both change the same parts of the game.
 - The list and the song texts are read from nporadio2.nl while you play, the way its own pages read them.
   They are not part of this project, and if the site changes, titles go on without them.

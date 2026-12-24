@@ -11,7 +11,8 @@ het jaar hoor je gewoon NPO Radio 2.
 
 ## Wat heb je nodig?
 
-- Het spel op een Windows-pc, versie `1.0.2.1`, met een werkende installatie van VISE.
+- Een Windows-pc waarop het spel (versie `1.0.2.1`) al met VISE werkt. Dit project bevat het spel niet en
+  helpt je er ook niet aan.
 - Internet: ongeveer 86 MB per uur.
 
 ## Installeren
