@@ -154,8 +154,8 @@ int main()
     check(json && (*json)["a"].items.size() == 5u && (*json)["a"].items[1]["b"].text == "x\"\xC3\xA9\xF0\x9F\x8E\xB5\n" &&
               (*json)["n"].number() == -42 && (*json)["no"]["such"].text.empty(),
           "JSON is read");
-    for (const char* bad : {"", "{", "[1,]", "{\"a\"}", "\"", "\"\\", "\"\\u12", "\"\\ud83c\"", "[1] 2", "{\"a\":\"b"})
-        check(!JsonReader::read(bad), "broken JSON is refused");
+    for (const char* broken : {"", "{", "[1,]", "{\"a\"}", "\"", "\"\\", "\"\\u12", "\"\\ud83c\"", "[1] 2", "{\"a\":\"b"})
+        check(!JsonReader::read(broken), "broken JSON is refused");
     check(!JsonReader::read(std::string(100000u, '[')), "deep JSON is refused");
 
     check(plain_name("The Guns N' Roses (Live)") == "gunsnroses" && plain_name("Beyonc\xC3\xA9 & BL\xC3\x98" "F") == "beyoncebl" "of" &&

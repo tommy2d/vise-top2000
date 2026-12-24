@@ -44,6 +44,10 @@ if(WIN32)
     set_target_properties(vise_top2000_asi PROPERTIES
         PREFIX "" OUTPUT_NAME "vise-top2000" SUFFIX ".asi")
     top2000_options(vise_top2000_asi)
+    if(MSVC)
+        # C4324, padding for alignment: std::optional of the 16-byte aligned types in VISE's headers.
+        target_compile_options(vise_top2000_asi PRIVATE /wd4324)
+    endif()
 endif()
 
 if(BUILD_TESTING)
@@ -61,6 +65,7 @@ if(BUILD_TESTING)
         top2000_options(top2000_fake_core)
         add_executable(top2000_drive tests/drive.cpp tests/fake_game.cpp)
         target_include_directories(top2000_drive PRIVATE "${VISE_ROOT}/sdk/include")
+        target_compile_definitions(top2000_drive PRIVATE NOMINMAX)
         top2000_options(top2000_drive)
     endif()
 endif()
