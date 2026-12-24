@@ -9,6 +9,7 @@
 #include "live_player.hpp"
 #include "native_station.hpp"
 #include "panel.hpp"
+#include "panel_window.hpp"
 
 #include <vise.hpp>
 #include <vise_game.hpp>
@@ -62,6 +63,8 @@ struct Plugin {
     int described = 0;               // the place shown last in messages: once per song is enough
     vise_handle_t hud{};
     bool hud_on = false;
+    std::unique_ptr<top2000::PanelWindow> window; // shows the panel when VISE's overlay does not
+    bool told_window = false;
     double hud_wait = 0.0;
     std::string panel_title;         // the song in the panel
     double panel_age = 0.0;          // seconds since its title came
@@ -249,6 +252,28 @@ Screen& screen()
     return it;
 }
 
+// Whether VISE's overlay draws. It starts a while after the game, players can
+// turn it off, and VISE leaves it out where frame generation may be used.
+bool hud_draws()
+{
+    const ULONGLONG drawn = screen().drawn.load();
+    return drawn != 0u && ::GetTickCount64() - drawn < 1500u;
+}
+
+// For the panel's own window; on its thread.
+top2000::PanelWindow::View window_view()
+{
+    Screen& s = screen();
+    top2000::PanelWindow::View view;
+    view.right = s.right.load();
+    view.alpha = s.alpha.load();
+    if (hud_draws() || view.alpha <= 0.0f || ::GetTickCount64() - s.ticked.load() > 300u)
+        return view;
+    const std::lock_guard lock(s.mutex);
+    view.panel = s.panel;
+    return view;
+}
+
 void VISE_CALL on_hud(void*, const vise_draw_api_v1* draw)
 {
     if (!draw || draw->size < offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(draw->destroy_canvas))
@@ -277,9 +302,9 @@ void VISE_CALL on_hud(void*, const vise_draw_api_v1* draw)
     (void)top2000::draw_panel(*draw, *panel, s.has_cover ? s.canvas : 0u, s.right.load(), alpha);
 }
 
-// True while VISE's overlay is there to draw the panel. It starts a while
-// after the game, and players can turn it off.
-bool overlay_runs(double dt)
+// True while there is something to show the panel on: VISE's overlay, or else a
+// window of our own.
+bool panel_runs(double dt)
 {
     if (!g.settings.show_panel)
         return false;
@@ -288,8 +313,15 @@ bool overlay_runs(double dt)
         g.hud_wait = kAddRetrySeconds;
         g.hud_on = g.host.register_hud(&on_hud, nullptr, &g.hud) == VISE_OK;
     }
-    const ULONGLONG drawn = screen().drawn.load();
-    return g.hud_on && drawn != 0u && ::GetTickCount64() - drawn < 1500u;
+    if (g.hud_on && hud_draws())
+        return true;
+    if (!g.window && g.tuned)
+        g.window = std::make_unique<top2000::PanelWindow>(&window_view);
+    if (!g.window || !g.window->ready())
+        return false;
+    if (!std::exchange(g.told_window, true))
+        say(VISE_LOG_INFO, "VISE's overlay does not draw here; the song panel has its own window");
+    return true;
 }
 
 std::optional<top2000::Place> place_of(const std::string& title)
@@ -420,9 +452,9 @@ void show_song(double dt)
         g.place.reset();
         g.parts.clear();
     }
-    if (overlay_runs(dt)) {
+    if (panel_runs(dt)) {
         run_panel(dt);
-        g.shown_title = g.panel_title; // no message about it when the overlay stops
+        g.shown_title = g.panel_title; // no message about it when the panel stops
     } else {
         run_notices(dt);
     }
@@ -480,7 +512,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return status;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto status = vise::fill_info(info, "vise-top2000", "2.2.0", "VISE community"); status != VISE_OK)
+    if (const auto status = vise::fill_info(info, "vise-top2000", "2.3.0", "VISE community"); status != VISE_OK)
         return status;
     if (!api.has_natives()) {
         api.log(VISE_LOG_INFO, "[top2000] no game natives in this host; standby");

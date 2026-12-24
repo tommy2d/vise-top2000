@@ -12,8 +12,9 @@ The Top 2000 runs from Christmas Day to 31 December; the rest of the year the st
   and whenever the song changes: the cover, its place this year and the change from last year, the release
   year, its best place, a graph of its places since 1999, and what the station's site tells about it. The
   panel is in Dutch, and parts the site does not have are left out.
-- The panel is drawn by VISE's overlay (`enable_overlay` in `vise.ini`, on by default). Without that, or with
-  `show_panel = false`, the game's own messages show the title, the place and the text. The `.ini` also sets
+- The panel is drawn by VISE's overlay. Where VISE leaves that out, as it does to keep frame generation
+  working, the plugin shows the panel in a see-through window of its own over the game. With
+  `show_panel = false` the game's own messages show the title, the place and the text. The `.ini` also sets
   how long the panel stays and on which side.
 - It connects when the game starts and stays connected, so tuning in is instant. That uses about 86 MB an
   hour; set `always_connected = false` in the `.ini` to connect only when you tune in.

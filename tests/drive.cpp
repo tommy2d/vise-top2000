@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs the built .asi through a listening session against tests/fake_core.cpp.
-// Usage: top2000_drive <vise-top2000.asi> [other-version] [no-overlay]
+// Usage: top2000_drive <vise-top2000.asi> [other-version] [no-overlay] [window]
 // (vise_core.dll beside this exe). other-version: a game the native station
-// does not know, so the plugin has to fall back.
+// does not know, so the plugin has to fall back. window: no overlay, but a game
+// window for the panel to go over; the panel is saved as panel.bmp.
 #include "fake_game.hpp"
 
 #include <vise.h>
@@ -131,6 +132,59 @@ void overlay_thread()
         }
     }
 }
+// A game window, and a report on the panel's own window over it.
+HWND game_window = nullptr;
+void open_game_window()
+{
+    ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // real pixels, as the plugin has them
+    std::thread([] {
+        game_window = ::CreateWindowExW(0u, L"STATIC", L"Top 2000 test", WS_POPUP | WS_VISIBLE | WS_DISABLED, 40, 40, 1920, 1080,
+                                        nullptr, nullptr, nullptr, nullptr);
+        ::SetWindowPos(game_window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // out of the way
+        for (MSG m{}; ::GetMessageW(&m, nullptr, 0u, 0u) > 0;)
+            ::DispatchMessageW(&m);
+    }).detach();
+}
+void save_bmp(HWND window, int w, int h)
+{
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), w, h, 1, 32, BI_RGB, static_cast<DWORD>(w * h * 4), 0, 0, 0, 0};
+    void* bits = nullptr;
+    const HDC dc = ::CreateCompatibleDC(nullptr);
+    const HBITMAP bitmap = ::CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0u);
+    ::SelectObject(dc, bitmap);
+    ::PrintWindow(window, dc, 2u); // PW_RENDERFULLCONTENT
+    ::GdiFlush();
+    if (std::FILE* const f = std::fopen("panel.bmp", "wb")) {
+        BITMAPFILEHEADER head{0x4D42, 0, 0, 0, sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER)};
+        head.bfSize = head.bfOffBits + info.bmiHeader.biSizeImage;
+        std::fwrite(&head, sizeof(head), 1u, f);
+        std::fwrite(&info.bmiHeader, sizeof(info.bmiHeader), 1u, f);
+        std::fwrite(bits, 1u, info.bmiHeader.biSizeImage, f);
+        std::fclose(f);
+    }
+    ::DeleteDC(dc);
+    ::DeleteObject(bitmap);
+}
+void report_panel(bool save = false)
+{
+    if (!game_window)
+        return;
+    const HWND panel = ::FindWindowW(L"vise_top2000_panel", nullptr);
+    RECT r{};
+    if (!panel || !::IsWindowVisible(panel) || !::GetWindowRect(panel, &r)) {
+        std::puts("panel window: hidden");
+    } else {
+        bool above = false;
+        for (HWND it = game_window; it && !above; it = ::GetWindow(it, GW_HWNDPREV))
+            above = it == panel;
+        std::printf("panel window: %ldx%ld at %ld,%ld in the game, %s it, %s\n", r.right - r.left, r.bottom - r.top, r.left - 40,
+                    r.top - 40, above ? "above" : "BELOW", ::GetForegroundWindow() == panel ? "TOOK THE FOCUS" : "no focus");
+        if (save)
+            save_bmp(panel, r.right - r.left, r.bottom - r.top);
+    }
+    std::fflush(stdout);
+}
 constexpr std::uint32_t kOurs = 1u;
 void phase(const char* what, std::uint32_t station, double seconds, bool ticking = true)
 {
@@ -147,6 +201,7 @@ void phase(const char* what, std::uint32_t station, double seconds, bool ticking
             tick(tick_user, 0.016);
         ::Sleep(16u);
     }
+    report_panel(std::strcmp(what, "Top 2000") == 0);
 }
 } // namespace
 
@@ -165,7 +220,9 @@ int main(int argc, char** argv)
     bool other = false;
     for (int i = 2; i < argc; ++i) {
         other |= std::strcmp(argv[i], "other-version") == 0;
-        overlay &= std::strcmp(argv[i], "no-overlay") != 0;
+        overlay &= std::strcmp(argv[i], "no-overlay") != 0 && std::strcmp(argv[i], "window") != 0;
+        if (std::strcmp(argv[i], "window") == 0)
+            open_game_window();
     }
     fake_game::start(other);
     std::thread(&overlay_thread).detach();
