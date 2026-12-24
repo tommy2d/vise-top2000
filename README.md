@@ -1,4 +1,6 @@
-# Top 2000 (`vise-top2000.asi`)
+# NPO Radio 2 Top 2000 for VISE
+
+**[Nederlandse uitleg en installatie: LEESMIJ.md](LEESMIJ.md)** | **[Download](https://github.com/tommy2d/vise-top2000/releases/latest)**
 
 A plugin for [VISE](https://github.com/letilav0/VISE). Adds the station "NPO Radio 2 Top 2000" to the in-game radio wheel, with the live broadcast of NPO Radio 2.
 The Top 2000 runs from Christmas Day to 31 December; the rest of the year the station plays regular NPO Radio 2.
@@ -17,7 +19,8 @@ The Top 2000 runs from Christmas Day to 31 December; the rest of the year the st
 
 ## Install
 
-Copy into the folder that holds the runner `.exe`:
+Download the zip from the [latest release](https://github.com/tommy2d/vise-top2000/releases/latest) and unzip
+it into the folder that holds the runner `.exe`. That puts these files in place:
 
 | File | Goes to |
 | :--- | :--- |
@@ -28,12 +31,12 @@ The settings (stream address, name, tile, volume) are explained in the `.ini`.
 
 ## Limits
 
-- **Not yet tested in the game itself**, only against stand-ins for the game and VISE.
 - Windows builds of VISE only (Wine and Proton included), game build `1.0.2.1`.
 - Do not install it together with the Custom Radio plugin: both change the same parts of the game.
 - The list and the song texts are read from nporadio2.nl while you play, the way its own pages read them.
   They are not part of this project, and if the site changes, titles go on without them.
 - `assets/tile.png` is a plain placeholder, not the station's logo.
+- This is a fan project, not made or approved by the NPO, NPO Radio 2 or the makers of the game.
 
 If the game is not as the native station expects (another version, for one), the plugin says why in
 `vise.log` and falls back to VISE's own `radio.station_add`. The station then replaces a stock one, WKTT
