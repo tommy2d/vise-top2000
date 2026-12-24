@@ -1,6 +1,10 @@
 # NPO Radio 2 Top 2000 for VISE
 
-**[Nederlandse uitleg en installatie: LEESMIJ.md](LEESMIJ.md)** | **[Download](https://github.com/tommy2d/vise-top2000/releases/latest)**
+**[Download](https://github.com/tommy2d/vise-top2000/releases/latest)**
+
+**Keep playing, and miss nothing of the Top 2000.** This plugin is ideal if you want to stay in the game while the
+list counts down: the live broadcast plays on your car radio, and you see which song is on, its place in the list
+and the story behind it, without leaving the game.
 
 A plugin for [VISE](https://github.com/letilav0/VISE). Adds the station "NPO Radio 2 Top 2000" to the in-game radio wheel, with the live broadcast of NPO Radio 2.
 The Top 2000 runs from Christmas Day to 31 December; the rest of the year the station plays regular NPO Radio 2.
