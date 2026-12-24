@@ -460,6 +460,20 @@ void show_song(double dt)
     }
 }
 
+// The game's "local player radio" is off while the radio of the player's car
+// plays, so that one is asked too.
+bool radio_on(const vise::game::Audio& audio)
+{
+    if (audio.is_local_player_radio_on())
+        return true;
+    const vise::game::NativeInvoker game(g.host);
+    const auto ped = game.call<vise::NativeHandle>(vise::natives::PLAYER::PLAYER_PED_ID);
+    if (!ped.valid())
+        return false;
+    const auto car = game.call<vise::NativeHandle>(vise::natives::PED::GET_VEHICLE_PED_IS_USING, ped, false);
+    return car.valid() && game.call<bool>(vise::natives::AUDIO::_GET_ENTITY_RADIO_IS_ON, car, false);
+}
+
 void VISE_CALL on_tick(void*, double dt)
 {
     for (const auto& line : g.player->take_log())
@@ -482,10 +496,13 @@ void VISE_CALL on_tick(void*, double dt)
                 g.player->play_outside_game();
             }
         }
-        if (const std::string title = g.player->title(); title != g.wheel_song) {
+        const std::string title = g.player->title();
+        const auto place = g.settings.show_positions ? place_of(title) : std::nullopt; // the list may come later
+        const std::string number = place ? "#" + std::to_string(place->now) + " " : "";
+        if (number + title != g.wheel_song) {
             const auto song = top2000::split_song(title);
-            top2000::native::song(song.title, song.artist);
-            g.wheel_song = title;
+            top2000::native::song(number + song.title, song.artist);
+            g.wheel_song = number + title;
         }
     }
     g.wait -= dt;
@@ -496,7 +513,7 @@ void VISE_CALL on_tick(void*, double dt)
             add_station(audio);
         } else {
             g.wait = kPollSeconds;
-            g.tuned = audio.is_local_player_radio_on() && audio.get_player_radio_station_hash() == g.station;
+            g.tuned = audio.get_player_radio_station_hash() == g.station && radio_on(audio);
         }
     }
     g.player->update(g.tuned || (g.native && top2000::native::heard(1000u))); // other cars and shops count
@@ -512,7 +529,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return status;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto status = vise::fill_info(info, "vise-top2000", "2.3.0", "VISE community"); status != VISE_OK)
+    if (const auto status = vise::fill_info(info, "vise-top2000", "2.3.1", "VISE community"); status != VISE_OK)
         return status;
     if (!api.has_natives()) {
         api.log(VISE_LOG_INFO, "[top2000] no game natives in this host; standby");

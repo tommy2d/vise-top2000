@@ -57,7 +57,13 @@ vise_status_t VISE_CALL native(void*, std::uint64_t hash, vise_native_ctx_v1* c)
     else if (hash == A::GET_RADIO_STATION_NAME)
         c->returns[0] = c->args[0] == 20u && wheel[20] ? wheel[20] : fake_game::wheel()[c->args[0]];
     else if (hash == A::_GET_LOCAL_PLAYER_RADIO_IS_ON)
-        c->returns[0] = tuned != 0u;
+        c->returns[0] = 0u; // as in the game, also with the car's radio on
+    else if (hash == vise::natives::PLAYER::PLAYER_PED_ID || hash == vise::natives::PED::GET_VEHICLE_PED_IS_USING) {
+        c->return_count = 2u;
+        c->returns[0] = hash == vise::natives::PLAYER::PLAYER_PED_ID ? 7u : c->args[0] == 7u ? 8u : 0u;
+        c->returns[1] = 0u;
+    } else if (hash == A::_GET_ENTITY_RADIO_IS_ON)
+        c->returns[0] = c->args[0] == 8u && tuned != 0u;
     else if (hash == A::_GET_PLAYER_RADIO_STATION_HASH)
         c->returns[0] = tuned;
     else if (hash == vise::natives::HUD::DOES_TEXT_LABEL_EXIST)
@@ -170,7 +176,13 @@ void report_panel(bool save = false)
 {
     if (!game_window)
         return;
-    const HWND panel = ::FindWindowW(L"vise_top2000_panel", nullptr);
+    HWND panel = nullptr; // of this process: another run may have one too
+    for (DWORD process = 0u; process != ::GetCurrentProcessId();) {
+        panel = ::FindWindowExW(nullptr, panel, L"vise_top2000_panel", nullptr);
+        if (!panel)
+            break;
+        ::GetWindowThreadProcessId(panel, &process);
+    }
     RECT r{};
     if (!panel || !::IsWindowVisible(panel) || !::GetWindowRect(panel, &r)) {
         std::puts("panel window: hidden");
