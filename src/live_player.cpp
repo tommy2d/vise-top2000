@@ -282,7 +282,7 @@ struct LivePlayer::Impl {
         DWORD retry = kFirstRetryMs;
         std::string last_problem;
         for (;;) {
-            if (!settings.always_connected && !tuned.load()) {
+            if (!tuned.load() && !(settings.always_connected && begun.load())) {
                 if (pause(50u))
                     return;
                 continue;
@@ -369,6 +369,7 @@ struct LivePlayer::Impl {
     Broadcast& broadcast;
     std::atomic<bool> through_game;
     std::atomic<bool> tuned{false};
+    std::atomic<bool> begun{false}; // someone has listened: from then on it may stay connected
     std::atomic<ULONGLONG> last_tick{0u};
     std::atomic<ULONGLONG> last_tuned{0u};
     std::mutex mutex;
@@ -389,8 +390,10 @@ void LivePlayer::update(bool tuned) noexcept
 {
     const ULONGLONG now = ::GetTickCount64();
     impl_->last_tick.store(now);
-    if (tuned)
+    if (tuned) {
         impl_->last_tuned.store(now);
+        impl_->begun.store(true);
+    }
     impl_->tuned.store(tuned);
 }
 

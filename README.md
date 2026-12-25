@@ -21,8 +21,9 @@ The Top 2000 runs from Christmas Day to 31 December; the rest of the year the st
   working, the plugin shows the panel in a see-through window of its own over the game. With
   `show_panel = false` the game's own messages show the title, the place and the text. The `.ini` also sets
   how long the panel stays and on which side.
-- It connects when the game starts and stays connected, so tuning in is instant. That uses about 86 MB an
-  hour; set `always_connected = false` in the `.ini` to connect only when you tune in.
+- It connects the first time you tune in, which takes a few seconds, and then stays connected, so tuning in
+  again is instant. That uses about 86 MB an hour; set `always_connected = false` in the `.ini` to disconnect
+  a while after you tune away. A radio near you that plays the station counts as tuning in.
 - After a dropped connection it reconnects by itself, waiting 1 s at first and up to 30 s.
 
 ## Install

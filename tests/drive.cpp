@@ -17,6 +17,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -25,9 +26,11 @@ std::uint32_t tuned = 0u; // 0: radio off
 vise_tick_fn tick = nullptr;
 void* tick_user = nullptr;
 ULONGLONG start = 0u;
+int connected = 0; // times the stream started
 
 void VISE_CALL log_line(void*, vise_log_level_t, vise_str_view_t m)
 {
+    connected += std::string_view(m.data, m.len).starts_with("[top2000] live:");
     std::printf("%6llu ms  %.*s\n", ::GetTickCount64() - start, static_cast<int>(m.len), m.data);
     std::fflush(stdout);
 }
@@ -257,6 +260,7 @@ int main(int argc, char** argv)
 
     phase("loading, radio off", 0u, 7.0);
     phase("stock station", 1005u, 1.0);
+    const bool early = connected != 0; // it has to wait for the first listener
     phase("Top 2000", kOurs, 7.0);
     const auto show = [] {
         std::printf("%6llu ms  wheel: %u stations, last: %s\n", ::GetTickCount64() - start,
@@ -276,6 +280,7 @@ int main(int argc, char** argv)
     shutdown(&host);
     ::Sleep(1500u); // the game's radios outlive the plugin
     std::printf("%6llu ms  done\n", ::GetTickCount64() - start);
+    std::printf("the stream started %d times%s\n", connected, early ? ", TOO EARLY" : "");
     std::fflush(stdout);
-    ::ExitProcess(0u);
+    ::ExitProcess(early || connected == 0 ? 1u : 0u);
 }

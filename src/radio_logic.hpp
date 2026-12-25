@@ -23,7 +23,7 @@ struct Settings {
     bool native = true;                       // a station of the game itself; false: played over the game
     float boost_db = 6.0f;                    // native: the game plays its radio quietly
     float volume = 0.8f;                      // not native: 0..1
-    bool always_connected = true;             // from game start, so tuning in is instant
+    bool always_connected = true;             // from the first time someone listens, so tuning in again is instant
     std::uint32_t linger_seconds = 120u;      // otherwise: stay connected this long after tuning away
     bool show_titles = true;
     bool show_panel = true;                   // the song in a panel; false: in the game's own messages

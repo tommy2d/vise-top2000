@@ -3,7 +3,7 @@
 // Receives the live stream on its own thread (WinHTTP -> MP3) and hands it to
 // the game's radios, or plays it itself (XAudio2) when the game will not have it.
 //
-// The stream keeps running while muted, so tuning back in lands on what is on
+// It connects when someone first listens. The stream keeps running while muted, so tuning back in lands on what is on
 // air now, not on where the listener left off.
 
 #include "broadcast.hpp"
