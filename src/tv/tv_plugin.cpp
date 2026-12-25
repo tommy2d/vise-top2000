@@ -477,7 +477,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return status;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto status = vise::fill_info(info, "vise-top2000-tv", "0.1.0", "VISE community"); status != VISE_OK)
+    if (const auto status = vise::fill_info(info, "vise-top2000-tv", "2.4.0", "VISE community"); status != VISE_OK)
         return status;
     if (!api.has_natives())
         return VISE_OK;
@@ -492,7 +492,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
             g = Plugin{};
             return status;
         }
-        say(VISE_LOG_INFO, "test version 0.1.0; F" + std::to_string(g.key - VK_F1 + 1u) + " turns a television on and off");
+        say(VISE_LOG_INFO, "F" + std::to_string(g.key - VK_F1 + 1u) + " turns a television on and off");
         return VISE_OK;
     } catch (...) {
         g = Plugin{};

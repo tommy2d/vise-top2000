@@ -1,7 +1,7 @@
 # The Top 2000 on the in-game radio wheel (vise-top2000.asi).
 # Needs a VISE checkout for its headers: -DVISE_ROOT=<path>.
 cmake_minimum_required(VERSION 3.24)
-project(ViseTop2000 VERSION 2.3.2 LANGUAGES C CXX)
+project(ViseTop2000 VERSION 2.4.0 LANGUAGES C CXX)
 include(CTest)
 
 set(VISE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/VISE" CACHE PATH "VISE source tree")

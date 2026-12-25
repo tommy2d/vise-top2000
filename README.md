@@ -34,16 +34,17 @@ it into the folder that holds the runner `.exe`. That puts these files in place:
 | File | Goes to |
 | :--- | :--- |
 | `vise-top2000.asi`, `vise-top2000.ini` | `plugins/` |
+| `vise-top2000-tv.asi`, `vise-top2000-tv.ini` (the television, may be left out) | `plugins/` |
 | `tile.png` (from `assets/`) | `scripts/top2000/tile.png` |
 
 The settings (stream address, name, tile, volume) are explained in the `.ini`.
 
-## On television (test version)
+## On television
 
 `vise-top2000-tv.asi` puts the live video of NPO Radio 2 on the televisions in the game. It is a file of its
 own: put it next to `vise-top2000.asi` together with `vise-top2000-tv.ini`, or leave both out and keep the radio.
 
-Stand within a few metres of a television and press **F3**. It takes some ten seconds to start. The sound fades
+Stand within a few metres of a television, look at it and press **F3**. It takes some ten seconds to start. The sound fades
 as you walk away; press F3 again, or walk off, to turn it off. The key, quality and volume are in
 `vise-top2000-tv.ini`. Turn the radio off yourself; both can play at once.
 
