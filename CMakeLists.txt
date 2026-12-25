@@ -48,6 +48,20 @@ if(WIN32)
         # C4324, padding for alignment: std::optional of the 16-byte aligned types in VISE's headers.
         target_compile_options(vise_top2000_asi PRIVATE /wd4324)
     endif()
+
+    # The live video on the televisions in the game; a file of its own, so that it can be left out.
+    add_library(vise_top2000_tv_asi MODULE
+        src/tv/tv_plugin.cpp src/tv/tv_screen.cpp src/tv/video_player.cpp src/tv/decoder.cpp)
+    target_link_libraries(vise_top2000_tv_asi PRIVATE top2000_minhook mfuuid user32)
+    target_include_directories(vise_top2000_tv_asi PRIVATE src
+        "${VISE_ROOT}/sdk/include" "${VISE_ROOT}/core/include")
+    target_compile_definitions(vise_top2000_tv_asi PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+    set_target_properties(vise_top2000_tv_asi PROPERTIES
+        PREFIX "" OUTPUT_NAME "vise-top2000-tv" SUFFIX ".asi")
+    top2000_options(vise_top2000_tv_asi)
+    if(MSVC)
+        target_compile_options(vise_top2000_tv_asi PRIVATE /wd4324)
+    endif()
 endif()
 
 if(BUILD_TESTING)
@@ -68,5 +82,11 @@ if(BUILD_TESTING)
         target_compile_definitions(top2000_drive PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
         target_link_libraries(top2000_drive PRIVATE gdi32 user32)
         top2000_options(top2000_drive)
+        # The same for the television: draws with Direct3D 12 as the game would.
+        add_executable(top2000_tv_drive tests/tv_drive.cpp)
+        target_include_directories(top2000_tv_drive PRIVATE src "${VISE_ROOT}/sdk/include")
+        target_compile_definitions(top2000_tv_drive PRIVATE UNICODE _UNICODE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+        target_link_libraries(top2000_tv_drive PRIVATE d3d12 user32)
+        top2000_options(top2000_tv_drive)
     endif()
 endif()
