@@ -72,8 +72,12 @@ public:
     Connection& operator=(const Connection&) = delete;
 
     // Empty on success, otherwise what went wrong.
-    std::string open(const std::string& url, bool song_titles = false)
+    // With a body it is a POST; headers are lines that end in \r\n.
+    std::string open(const std::string& url, bool song_titles = false, std::wstring headers = {},
+                     const std::string& body = {})
     {
+        if (song_titles)
+            headers += L"Icy-MetaData: 1\r\n";
         const std::wstring wide(url.begin(), url.end()); // URLs are ASCII
         std::array<wchar_t, 256> host{};
         std::array<wchar_t, 2048> path{};
@@ -94,13 +98,16 @@ public:
         connect_ = api_.connect(session_, host.data(), parts.nPort, 0u);
         if (!connect_)
             return failed("connect");
-        request_ = api_.open_request(connect_, L"GET", path.data(), nullptr, WINHTTP_NO_REFERER,
+        request_ = api_.open_request(connect_, body.empty() ? L"GET" : L"POST", path.data(), nullptr, WINHTTP_NO_REFERER,
                                      WINHTTP_DEFAULT_ACCEPT_TYPES,
                                      parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0u);
         if (!request_)
             return failed("request");
-        if (!api_.send(request_, song_titles ? L"Icy-MetaData: 1" : WINHTTP_NO_ADDITIONAL_HEADERS,
-                       song_titles ? static_cast<DWORD>(-1) : 0u, WINHTTP_NO_REQUEST_DATA, 0u, 0u, 0u) ||
+        const auto size_of_body = static_cast<DWORD>(body.size());
+        if (!api_.send(request_, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
+                       headers.empty() ? 0u : static_cast<DWORD>(-1),
+                       body.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(body.data()), size_of_body,
+                       size_of_body, 0u) ||
             !api_.receive(request_, nullptr))
             return failed("request");
         DWORD status = 0u;

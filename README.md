@@ -37,6 +37,17 @@ it into the folder that holds the runner `.exe`. That puts these files in place:
 
 The settings (stream address, name, tile, volume) are explained in the `.ini`.
 
+## On television (test version)
+
+`vise-top2000-tv.asi` puts the live video of NPO Radio 2 on the televisions in the game. It is a file of its
+own: put it next to `vise-top2000.asi` together with `vise-top2000-tv.ini`, or leave both out and keep the radio.
+
+Stand within a few metres of a television and press **F3**. It takes some ten seconds to start. The sound fades
+as you walk away; press F3 again, or walk off, to turn it off. The key, quality and volume are in
+`vise-top2000-tv.ini`. Turn the radio off yourself; both can play at once.
+
+If it does not work, `vise.log` says why, in the lines with `[top2000-tv]`.
+
 ## Limits
 
 - Windows builds of VISE only (Wine and Proton included), game build `1.0.2.1`.
@@ -64,7 +75,7 @@ cmake -S . -B build -DVISE_ROOT=VISE
 cmake --build build --config Release
 ```
 
-This makes `vise-top2000.asi`. The unit tests also build on Linux, where `VISE_ROOT` is not needed.
+This makes `vise-top2000.asi` and `vise-top2000-tv.asi`. The unit tests also build on Linux, where `VISE_ROOT` is not needed.
 
 `top2000_drive` runs the finished `.asi` outside the game, through tuning, pausing, loading a save and
 quitting, against stand-ins for the game (`tests/fake_game.cpp`) and `vise_core.dll`. Put the `.ini` beside the `.asi` and pass it the path of the `.asi`.

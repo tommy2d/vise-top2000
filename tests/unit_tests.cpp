@@ -4,6 +4,8 @@
 #include "icy_stream.hpp"
 #include "mp3_stream.hpp"
 #include "radio_logic.hpp"
+#include "tv/hls.hpp"
+#include "tv/picture.hpp"
 
 #include <array>
 #include <cstdio>
@@ -17,10 +19,113 @@ void check(bool ok, const char* what)
         ++failures;
     }
 }
+
+void check_television()
+{
+    using namespace top2000::tv;
+    check(absolute_url("https://a.nl/b/c.m3u8?x=/y/z", "d.ts?q") == "https://a.nl/b/d.ts?q" &&
+              absolute_url("https://a.nl/b/c", "/d") == "https://a.nl/d" &&
+              absolute_url("https://a.nl/b", "http://e/f") == "http://e/f" && absolute_url("https://a.nl", "b") == "https://a.nl/b",
+          "links in a playlist");
+
+    const std::string master =
+        "#EXTM3U\r\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"hi\",NAME=\"a,URI=x\",URI=\"hi.m3u8\"\r\n"
+        "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"lo\",URI=\"lo.m3u8\"\r\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS=\"mp4a.40.2,avc1.64001F\",RESOLUTION=1280x720,AUDIO=\"hi\"\r\n720.m3u8\r\n"
+        "#EXT-X-STREAM-INF:CODECS=\"avc1.64001F\",RESOLUTION=854x480,AUDIO=\"lo\"\r\n480.m3u8\r\n"
+        "#EXT-X-STREAM-INF:CODECS=\"hvc1.1\",RESOLUTION=960x540,AUDIO=\"lo\"\r\n540.m3u8\r\n"
+        "#EXT-X-STREAM-INF:CODECS=\"mp4a.40.2\",AUDIO=\"lo\"\r\nsound.m3u8\r\n"
+        "#EXT-X-STREAM-INF:CODECS=\"avc1.640028\",RESOLUTION=1920x1080,AUDIO=\"hi\"\r\n1080.m3u8\r\n";
+    const auto chosen = [&](int height) {
+        const auto v = choose_variant(master, "http://h/m", height);
+        return v ? v->video + " " + v->audio : "";
+    };
+    check(chosen(720) == "http://h/720.m3u8 http://h/hi.m3u8" && chosen(1080).starts_with("http://h/1080") &&
+              chosen(600) == "http://h/480.m3u8 http://h/lo.m3u8" && chosen(100) == chosen(600),
+          "quality");
+    check(!choose_variant("#EXT-X-STREAM-INF:CODECS=\"avc1\",RESOLUTION=1x1\nv", "http://h/m", 720) &&
+              !choose_variant("<html>", "http://h/m", 720),
+          "no variant without sound");
+
+    const auto list = read_media_playlist("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:41\n#EXTINF:5.76,\na.ts\n\n#EXTINF:5.76,\nb.ts", "http://h/v/l");
+    check(list.first == 41u && list.end() == 43u && list.find(42) && *list.find(42) == "http://h/v/b.ts" && !list.find(43) &&
+              !list.find(40),
+          "media playlist");
+    check(pts_since(5, (std::int64_t{1} << 33) - 5) == 10 && pts_since(3, 7) == -4, "timestamps start over");
+
+    // Two pictures in a transport stream: tables, a stuffed packet, a lost start.
+    std::vector<std::uint8_t> ts;
+    const auto packet = [&](int pid, bool starts, std::vector<std::uint8_t> body) {
+        std::vector<std::uint8_t> p{0x47, static_cast<std::uint8_t>((starts ? 0x40 : 0) | pid >> 8),
+                                    static_cast<std::uint8_t>(pid), 0x10};
+        if (const std::size_t left = 184u - body.size(); left > 0u) {
+            p[3] = 0x30;
+            p.push_back(static_cast<std::uint8_t>(left - 1u));
+            p.resize(4u + left, 0xFF);
+        }
+        p.insert(p.end(), body.begin(), body.end());
+        ts.insert(ts.end(), p.begin(), p.end());
+    };
+    packet(0x100, false, {9, 9, 9}); // before the tables
+    packet(0, true, {0, 0, 0xB0, 13, 0, 1, 0xC1, 0, 0, 0, 1, 0xE0, 0x50, 1, 2, 3, 4});
+    packet(0x50, true, {0, 2, 0xB0, 23, 0, 1, 0xC1, 0, 0, 0xE1, 0, 0xF0, 0, 0x0F, 0xE1, 1, 0xF0, 0, 0x1B, 0xE1, 0, 0xF0, 0, 1, 2, 3, 4});
+    packet(0x100, false, {8, 8});
+    packet(0x100, true, {0, 0, 1, 0xE0, 0, 0, 0x80, 0x80, 5, 0x21, 0, 5, 0xBF, 0x21, 1, 2, 3}); // 90000
+    packet(0x101, true, {0, 0, 1, 0xC0, 0, 0, 0x80, 0, 0, 7});
+    packet(0x100, false, std::vector<std::uint8_t>(184u, 4));
+    packet(0x100, true, {0, 0, 1, 0xE0, 0, 0, 0x80, 0, 0, 5});
+    ts.resize(ts.size() + 100u, 0x47); // a cut packet
+    const auto units = h264_of_ts(ts);
+    check(units.size() == 2u && units[0].pts == 90000 && units[0].data.size() == 187u && units[0].data[2] == 3u &&
+              units[1].pts == kNoPts && units[1].data == std::vector<std::uint8_t>{5},
+          "pictures from a transport stream");
+    for (std::size_t i = 0; i < ts.size(); ++i) { // damaged in any place: must not read outside
+        auto bad = ts;
+        bad[i] ^= 0xFFu;
+        (void)h264_of_ts(bad);
+        (void)h264_of_ts(Bytes(ts).first(i));
+    }
+
+    std::vector<std::uint8_t> aac{'I', 'D', '3', 4, 0, 0, 0, 0, 0, 0};
+    const std::string owner = "xPRIVcom.apple.streaming.transportStreamTimestamp";
+    aac.insert(aac.end(), owner.begin(), owner.end());
+    for (const int byte : {0, 0, 0, 0, 1, 0xB2, 0x94, 0xEC, 0x40})
+        aac.push_back(static_cast<std::uint8_t>(byte));
+    aac[9] = static_cast<std::uint8_t>(aac.size() - 10u);
+    for (int i = 0; i < 2; ++i) // 48 kHz, stereo, 3 bytes each
+        for (const int byte : {0xFF, 0xF1, 0x4C, 0x80, 1, 0x5F, 0xFC, 1, 2, 3 + i})
+            aac.push_back(static_cast<std::uint8_t>(byte));
+    aac.push_back(0xFF);
+    const AacSegment sound = aac_of_segment(aac);
+    check(sound.pts == 0x1B294EC40 && sound.rate == 48000 && sound.channels == 2 && sound.frames.size() == 2u &&
+              sound.frames[1].size() == 3u && sound.frames[1][2] == 4u && sound.config[0] == 0x11u && sound.config[1] == 0x90u,
+          "sound with its time");
+    for (std::size_t i = 0; i < aac.size(); ++i) {
+        auto bad = aac;
+        bad[i] ^= 0xFFu;
+        (void)aac_of_segment(bad);
+        (void)aac_of_segment(Bytes(aac).first(i));
+    }
+
+    // Left white, right pure red (BT.709, video range).
+    const std::vector<std::uint8_t> nv12{235, 235, 63, 63, 235, 235, 63, 63, 128, 128, 102, 240};
+    std::vector<std::uint8_t> pixels(4u * 40u, 0xAA);
+    PictureWriter writer;
+    writer.write(nv12.data(), 4, 2, pixels.data(), 40u, 8, 4, false, false);
+    const auto near_to = [&](std::size_t at, int r, int g, int b) {
+        return std::abs(pixels[at] - r) < 4 && std::abs(pixels[at + 1u] - g) < 4 && std::abs(pixels[at + 2u] - b) < 4 &&
+               pixels[at + 3u] == 255u;
+    };
+    check(near_to(0u, 255, 255, 255) && near_to(120u, 255, 255, 255) && near_to(28u, 255, 0, 0) && pixels[32] == 0xAA,
+          "colours");
+    writer.write(nv12.data(), 4, 2, pixels.data(), 40u, 8, 4, true, false);
+    check(near_to(28u, 0, 0, 255), "blue first");
+}
 } // namespace
 
 int main()
 {
+    check_television();
     using namespace top2000;
 
     const Settings defaults = parse_settings("");
