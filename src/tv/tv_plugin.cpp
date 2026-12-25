@@ -81,6 +81,7 @@ struct Plugin {
     std::unique_ptr<VideoPlayer> player;
     std::thread closing; // a player that is going away
     bool was_down = false;
+    ULONGLONG last_press = 0u;
 };
 Plugin g;
 std::atomic<bool> pressed{false};
@@ -172,6 +173,69 @@ void bind_target()
     game().call(N::GRAPHICS::_UPDATE_RENDER_TARGET_ON_ENTITY, g.tv, 0, g.target);
 }
 
+struct Seen {
+    std::uint64_t model;
+    vise::NativeHandle entity;
+    int rays;
+};
+// What the camera looks at. The game's search for the closest object passes over
+// some televisions, such as 5E8929157760868E in the first house; this finds them.
+std::vector<Seen> look_around(vise::NativeHandle me, const vise::Vec3& here)
+{
+    constexpr int kAcross = 4, kUp = 3; // to each side, 3 degrees apart
+    constexpr float kApart = 0.052f, kFrom = 1.25f, kTo = 15.0f;
+    const auto from = game().call<vise::Vec3>(N::CAMERA::GET_GAMEPLAY_CAM_COORD);
+    const auto turned = game().call<vise::Vec3>(N::CAMERA::GET_GAMEPLAY_CAM_ROT, 2); // radians
+    if (!std::isfinite(from.x + from.y + from.z + turned.x + turned.z))
+        return {};
+    const vise::game::World world(game());
+    std::vector<Seen> seen;
+    int bare = 0; // walls and the like, which are no entity
+    char text[200];
+    for (int up = -kUp; up <= kUp; ++up) {
+        for (int across = -kAcross; across <= kAcross; ++across) {
+            const float pitch = turned.x + static_cast<float>(up) * kApart;
+            const float yaw = turned.z + static_cast<float>(across) * kApart;
+            const vise::Vec3 way{-std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), std::sin(pitch)};
+            const auto at = [&](float reach) {
+                return vise::Vec3{from.x + way.x * reach, from.y + way.y * reach, from.z + way.z * reach};
+            };
+            const auto hit = world.raycast(at(kFrom), at(kTo), -1, me);
+            if (!hit || !hit->hit)
+                continue;
+            const bool thing = exists(hit->entity);
+            if (up == 0 && across == 0) {
+                std::snprintf(text, sizeof(text), "straight ahead: %s at %.1f m",
+                              thing ? "an entity" : "the world itself", static_cast<double>(distance(hit->coords, here)));
+                say(VISE_LOG_INFO, text);
+            }
+            if (!thing) {
+                ++bare;
+                continue;
+            }
+            const auto same = std::find_if(seen.begin(), seen.end(), [&](const Seen& it) {
+                return it.entity.lo == hit->entity.lo && it.entity.hi == hit->entity.hi;
+            });
+            if (same != seen.end())
+                ++same->rays;
+            else
+                seen.push_back({game().call<std::uint64_t>(N::ENTITY::GET_ENTITY_MODEL, hit->entity), hit->entity, 1});
+        }
+    }
+    std::snprintf(text, sizeof(text), "in view: %zu things, and the world itself %d times; you are at %.1f %.1f %.1f",
+                  seen.size(), bare, static_cast<double>(here.x), static_cast<double>(here.y),
+                  static_cast<double>(here.z));
+    say(VISE_LOG_INFO, text);
+    for (const Seen& it : seen) {
+        std::snprintf(text, sizeof(text), "in view: model %016llX, %s, %.1f m, %d rays",
+                      static_cast<unsigned long long>(it.model),
+                      game().call<bool>(N::ENTITY::IS_ENTITY_AN_OBJECT, it.entity) ? "object" : "no object",
+                      static_cast<double>(distance(place(it.entity), here)), it.rays);
+        say(VISE_LOG_INFO, text);
+    }
+    return seen;
+}
+
 void turn_on()
 {
     const auto me = game().call<vise::NativeHandle>(N::PLAYER::PLAYER_PED_ID);
@@ -192,8 +256,18 @@ void turn_on()
         }
     }
     if (model == 0u) {
+        for (const Seen& it : look_around(me, here)) {
+            const float gap = distance(place(it.entity), here);
+            if (gap < nearest && std::find(std::begin(kTelevisions), std::end(kTelevisions), it.model) != std::end(kTelevisions)) {
+                nearest = gap;
+                g.tv = it.entity;
+                model = it.model;
+            }
+        }
+    }
+    if (model == 0u) {
         say(VISE_LOG_INFO, "no television within reach");
-        notice("Top 2000: geen televisie in de buurt");
+        notice("Top 2000: geen bekende televisie in de buurt");
         return;
     }
     char text[96];
@@ -315,16 +389,20 @@ void run(double dt)
 
 bool key_pressed()
 {
-    // VISE tells about keys; where it cannot, ask Windows.
-    if (pressed.exchange(false))
-        return true;
-    if (g.has_key)
-        return false;
+    // VISE tells about keys, but only while its overlay runs, and it does not say
+    // when that is off, as with frame generation. So Windows is asked as well.
     DWORD process = 0u;
     ::GetWindowThreadProcessId(::GetForegroundWindow(), &process);
     const bool down =
         process == ::GetCurrentProcessId() && (::GetAsyncKeyState(static_cast<int>(g.key)) & 0x8000) != 0;
-    return down && !std::exchange(g.was_down, down) ? true : (g.was_down = down, false);
+    const bool went_down = down && !std::exchange(g.was_down, down);
+    g.was_down = down;
+    const bool told = pressed.exchange(false);
+    const ULONGLONG now = ::GetTickCount64();
+    if ((!told && !went_down) || now - g.last_press < 200u) // both tell about the same press
+        return false;
+    g.last_press = now;
+    return true;
 }
 void VISE_CALL on_key(void*, std::uint32_t key, std::int32_t down, std::uint32_t modifiers)
 {

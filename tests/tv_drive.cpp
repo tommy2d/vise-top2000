@@ -33,6 +33,8 @@ int film_asked = 0;
 bool target_wanted = false;   // the game makes it a little later
 bool bound = false, film_on = false;
 int binds = 0;
+int rays = 0;
+bool hidden = false; // the search passes over the television, but it is in view
 std::string problems;
 
 double seconds() { return static_cast<double>(::GetTickCount64() - start) / 1000.0; }
@@ -73,8 +75,24 @@ vise_status_t VISE_CALL native(void*, std::uint64_t hash, vise_native_ctx_v1* c)
         c->return_count = 2u;
         const bool found = std::any_of(c->args, c->args + c->arg_count,
                                        [](std::uint64_t a) { return a == 0xD7D2BDD6378113FEu; });
-        c->returns[0] = found && away < 6.0f ? kTv : 0u;
+        c->returns[0] = found && !hidden && away < 6.0f ? kTv : 0u;
         c->returns[1] = 0u;
+    } else if (hash == N::CAMERA::GET_GAMEPLAY_CAM_COORD || hash == N::CAMERA::GET_GAMEPLAY_CAM_ROT) {
+        c->return_count = 3u; // at 0, 0, 0
+        c->returns[1] = c->returns[2] = 0u;
+    } else if (hash == N::SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE) {
+        c->returns[0] = static_cast<std::uint64_t>(++rays);
+    } else if (hash == N::SHAPETEST::GET_SHAPE_TEST_RESULT) { // a television now and then, else a wall
+        *reinterpret_cast<int*>(c->args[1]) = 1;
+        const float point[4] = {100.0f, 53.0f, 3.0f, 0.0f};
+        std::memcpy(reinterpret_cast<void*>(c->args[2]), point, sizeof(point));
+        const std::uint64_t entity[2] = {c->args[0] % 3u == 0u ? kTv : 0u, 0u};
+        std::memcpy(reinterpret_cast<void*>(c->args[4]), entity, sizeof(entity));
+        c->returns[0] = 2u;
+    } else if (hash == N::ENTITY::GET_ENTITY_MODEL) {
+        c->returns[0] = hidden ? 0x5E8929157760868Eu : 0x1234567890ABCDEFu;
+    } else if (hash == N::ENTITY::IS_ENTITY_AN_OBJECT) {
+        c->returns[0] = 1u;
     } else if (hash == G::_SET_BINK_MOVIE_FROM_HASH) {
         c->returns[0] = 3u;
         film_asked = 0;
@@ -349,6 +367,7 @@ int main(int argc, char** argv)
     away = 10.0f;
     press(); // nothing within reach
     run(0.3);
+    check(rays == 63, "looking around");
     away = 1.0f;
     press();
     char name[32];
@@ -369,6 +388,7 @@ int main(int argc, char** argv)
     run(0.3);
     check(!bound, "still bound after walking away");
     away = 1.0f;
+    hidden = true;
     note("again");
     press();
     run(6.0);

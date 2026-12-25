@@ -164,6 +164,14 @@ struct Transform {
                 if (FAILED(hr))
                     return failed("output buffer", hr);
             }
+            if (!brings) { // empty it again: Windows' AAC decoder counts what is in it as taken
+                Com<IMFMediaBuffer> buffer;
+                hr = room->GetBufferByIndex(0u, buffer.put());
+                if (SUCCEEDED(hr))
+                    hr = buffer->SetCurrentLength(0u);
+                if (FAILED(hr))
+                    return failed("output buffer", hr);
+            }
             MFT_OUTPUT_DATA_BUFFER out{};
             out.pSample = brings ? nullptr : room.get();
             DWORD status = 0u;

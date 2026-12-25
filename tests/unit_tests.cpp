@@ -20,6 +20,16 @@ void check(bool ok, const char* what)
     }
 }
 
+// On its own: inside the next one, Visual Studio 2022 (14.37) with /O2 mixes up the addresses.
+void check_media_playlist()
+{
+    using namespace top2000::tv;
+    const auto list = read_media_playlist("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:41\n#EXTINF:5.76,\na.ts\n\n#EXTINF:5.76,\nb.ts", "http://h/v/l");
+    check(list.first == 41u && list.end() == 43u && list.find(42) && *list.find(42) == "http://h/v/b.ts" && !list.find(43) &&
+              !list.find(40),
+          "media playlist");
+}
+
 void check_television()
 {
     using namespace top2000::tv;
@@ -47,10 +57,6 @@ void check_television()
               !choose_variant("<html>", "http://h/m", 720),
           "no variant without sound");
 
-    const auto list = read_media_playlist("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:41\n#EXTINF:5.76,\na.ts\n\n#EXTINF:5.76,\nb.ts", "http://h/v/l");
-    check(list.first == 41u && list.end() == 43u && list.find(42) && *list.find(42) == "http://h/v/b.ts" && !list.find(43) &&
-              !list.find(40),
-          "media playlist");
     check(pts_since(5, (std::int64_t{1} << 33) - 5) == 10 && pts_since(3, 7) == -4, "timestamps start over");
 
     // Two pictures in a transport stream: tables, a stuffed packet, a lost start.
@@ -125,6 +131,7 @@ void check_television()
 
 int main()
 {
+    check_media_playlist();
     check_television();
     using namespace top2000;
 

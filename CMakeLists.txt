@@ -52,7 +52,7 @@ if(WIN32)
     # The live video on the televisions in the game; a file of its own, so that it can be left out.
     add_library(vise_top2000_tv_asi MODULE
         src/tv/tv_plugin.cpp src/tv/tv_screen.cpp src/tv/video_player.cpp src/tv/decoder.cpp)
-    target_link_libraries(vise_top2000_tv_asi PRIVATE top2000_minhook)
+    target_link_libraries(vise_top2000_tv_asi PRIVATE top2000_minhook mfuuid user32)
     target_include_directories(vise_top2000_tv_asi PRIVATE src
         "${VISE_ROOT}/sdk/include" "${VISE_ROOT}/core/include")
     target_compile_definitions(vise_top2000_tv_asi PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
