@@ -15,7 +15,8 @@ The Top 2000 runs from Christmas Day to 31 December; the rest of the year the st
 - The wheel shows the artist and song (or the programme), with the song's place in the Top 2000. A panel on the
   left shows more after you tune in and whenever the song changes: the cover, its place this year and the change
   from last year, the release year, its best place, a graph of its places since 1999, and what the station's
-  site tells about it. The panel is in Dutch, and parts the site does not have are left out.
+  site tells about it. The panel is in Dutch, and parts the site does not have are left out. It stays away for the
+  news, talk and songs that are not in the list.
 - The panel is drawn by VISE's overlay. Where VISE leaves that out, as it does to keep frame generation
   working, the plugin shows the panel in a see-through window of its own over the game. With
   `show_panel = false` the game's own messages show the title, the place and the text. The `.ini` also sets

@@ -353,22 +353,29 @@ void run_panel(double dt)
         s.panel.reset();
         return;
     }
-    g.panel_age += dt;
     const auto place = place_of(title);
+    if (!place) {
+        // The news, talk, or a song that is not in the list: no panel.
+        s.alpha.store(std::max(0.0f, s.alpha.load() - fade));
+        if (const auto next = place_of(g.player->next_title()))
+            (void)g.chart->details(*next); // so that it is there when the song starts
+        return;
+    }
+    g.panel_age += dt;
     bool changed = false;
-    if (place && !g.panel_details) {
+    if (!g.panel_details) {
         g.panel_details = g.chart->details(*place);
         changed = g.panel_details != nullptr;
-    } else if (const auto next = place_of(g.player->next_title()); next && (!place || next->now != place->now)) {
+    } else if (const auto next = place_of(g.player->next_title()); next && next->now != place->now) {
         (void)g.chart->details(*next); // so that it is there when the song starts
     }
-    if (!g.panel_details && place && g.panel_age < kDetailSeconds)
+    if (!g.panel_details && g.panel_age < kDetailSeconds)
         return;
     if (g.panel_shown == 0.0 || changed) {
         auto panel = std::make_shared<top2000::Panel>();
         panel->station = g.settings.label;
         panel->song = top2000::split_song(title);
-        if (place && g.settings.show_positions) {
+        if (g.settings.show_positions) {
             panel->place = place;
             if (g.panel_details)
                 panel->details = *g.panel_details;
@@ -529,7 +536,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return status;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto status = vise::fill_info(info, "vise-top2000", "2.3.1", "VISE community"); status != VISE_OK)
+    if (const auto status = vise::fill_info(info, "vise-top2000", "2.3.2", "VISE community"); status != VISE_OK)
         return status;
     if (!api.has_natives()) {
         api.log(VISE_LOG_INFO, "[top2000] no game natives in this host; standby");
